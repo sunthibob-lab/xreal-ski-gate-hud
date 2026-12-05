@@ -1,14 +1,8 @@
 package com.skigatehud.core
 
-import java.awt.BasicStroke
-import java.awt.Color
-import java.awt.Font
-import java.awt.Polygon
-import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
-import kotlin.math.max
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -72,60 +66,5 @@ class SceneProjectionTest {
         }
     }
 
-    private fun render(s: RunSnapshot): BufferedImage {
-        val frame = SceneBuilder.build(s, s.elapsedSeconds)
-        val vp = viewProj(frame.camera)
-        val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
-        val g2 = img.createGraphics()
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g2.color = Color.BLACK; g2.fillRect(0, 0, w, h)
-
-        data class Face(val poly: Polygon, val depth: Float, val color: Color)
-        val faces = mutableListOf<Face>()
-        // Unit cube faces: normal + 4 corners.
-        val cube = listOf(
-            floatArrayOf(0f, 0f, 1f) to listOf(-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1),
-            floatArrayOf(0f, 0f, -1f) to listOf(-1, -1, -1, -1, 1, -1, 1, 1, -1, 1, -1, -1),
-            floatArrayOf(1f, 0f, 0f) to listOf(1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1),
-            floatArrayOf(-1f, 0f, 0f) to listOf(-1, -1, -1, -1, -1, 1, -1, 1, 1, -1, 1, -1),
-            floatArrayOf(0f, 1f, 0f) to listOf(-1, 1, -1, -1, 1, 1, 1, 1, 1, 1, 1, -1),
-            floatArrayOf(0f, -1f, 0f) to listOf(-1, -1, -1, 1, -1, -1, 1, -1, 1, -1, -1, 1),
-        )
-        val cam = frame.camera
-        for (b in frame.boxes) {
-            for ((n, v) in cube) {
-                val pts = (0 until 4).map { k ->
-                    toScreen(vp, b.cx + v[k * 3] * b.sx / 2, b.cy + v[k * 3 + 1] * b.sy / 2, b.cz + v[k * 3 + 2] * b.sz / 2)
-                }
-                if (pts.any { it == null }) continue
-                // Back-face cull using direction to camera.
-                val fx = b.cx + n[0] * b.sx / 2 - cam.eyeX
-                val fy = b.cy + n[1] * b.sy / 2 - cam.eyeY
-                val fz = b.cz + n[2] * b.sz / 2 - cam.eyeZ
-                if (fx * n[0] + fy * n[1] + fz * n[2] >= 0) continue
-                val depth = pts.maxOf { it!!.third }
-                val shade = SceneShading.shade(n[0], n[1], n[2], depth, b.intensity)
-                val col = Color(clamp(b.r * shade), clamp(b.g * shade), clamp(b.b * shade))
-                faces += Face(Polygon(pts.map { it!!.first.toInt() }.toIntArray(), pts.map { it!!.second.toInt() }.toIntArray(), 4), depth, col)
-            }
-        }
-        faces.sortedByDescending { it.depth }.forEach { g2.color = it.color; g2.fillPolygon(it.poly) }
-
-        // Rough HUD mock for composition review (the app uses Android Views).
-        g2.color = Color(230, 230, 230)
-        g2.font = Font(Font.MONOSPACED, Font.BOLD, 56)
-        val speed = HudFormat.speed(s.speedKmh) + " km/h"
-        g2.drawString(speed, w / 2 - g2.fontMetrics.stringWidth(speed) / 2, 70)
-        g2.font = Font(Font.MONOSPACED, Font.BOLD, 28)
-        g2.drawString(HudFormat.time(s.elapsedSeconds), 40, 50)
-        val gates = "GATES " + HudFormat.gates(s.gatesPassed, s.totalGates)
-        g2.drawString(gates, w - 40 - g2.fontMetrics.stringWidth(gates), 50)
-        val next = "NEXT " + HudFormat.gateColor(s.currentGateColor) + "  |  " + s.status.label
-        g2.drawString(next, w / 2 - g2.fontMetrics.stringWidth(next) / 2, h - 40)
-        g2.stroke = BasicStroke(1f)
-        g2.dispose()
-        return img
-    }
-
-    private fun clamp(v: Float) = max(0f, minOf(1f, v))
+    private fun render(s: RunSnapshot): BufferedImage = PreviewRenderer(w, h).render(s)
 }

@@ -13,6 +13,11 @@ racing HUD: speed, run time, gates passed, next gate colour and run status.
 |---|---|
 | ![](docs/images/preview_beginner_start.png) | ![](docs/images/preview_advanced_running.png) |
 
+**Demo video:** [`docs/demo_run.mp4`](docs/demo_run.mp4) is a 50 s run rendered from the app's
+simulation and scene code. Regenerate it with
+`./gradlew :core:test --tests '*DemoVideoTest*' -PdemoDir=build/demo` (run inside `android/`), then
+`ffmpeg -framerate 30 -i core/build/demo/frame_%05d.png -pix_fmt yuv420p demo.mp4`.
+
 Controller screen (phone / Beam Pro):
 
 ![](docs/images/controller_screen.png)

@@ -23,4 +23,9 @@ dependencies {
 tasks.test {
     // Preview renders are written here by SceneProjectionTest.
     systemProperty("preview.dir", layout.buildDirectory.dir("preview").get().asFile.absolutePath)
+    // Opt-in demo video frames: ./gradlew :core:test --tests '*DemoVideoTest*' -PdemoDir=build/demo
+    providers.gradleProperty("demoDir").orNull?.let {
+        systemProperty("demo.dir", file(it).absolutePath)
+        outputs.upToDateWhen { false }
+    }
 }
