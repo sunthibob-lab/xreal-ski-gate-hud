@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="hud_text">#FFF2F2F2</color>
+    <color name="hud_dim">#FF9AA4AA</color>
+    <color name="gate_red">#FFFF1A14</color>
+    <color name="gate_blue">#FF1A6BFF</color>
+    <color name="finish">#FFFFD11A</color>
+    <color name="accent">#FF35E0A0</color>
+    <color name="warn">#FFFFB020</color>
+    <color name="button_bg">#FF1C2126</color>
+    <color name="button_stroke">#FF3A444C</color>
+</resources>

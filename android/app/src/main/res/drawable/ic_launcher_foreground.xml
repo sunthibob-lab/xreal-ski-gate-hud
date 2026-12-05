@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Red gate (front) and blue gate (behind) -->
+    <path android:fillColor="#1A6BFF" android:pathData="M58,34h4v30h-4z M80,34h4v30h-4z M60,34h22v8h-22z" />
+    <path android:fillColor="#FF1A14" android:pathData="M28,30h5v44h-5z M61,30h5v44h-5z M30,30h34v11h-34z" />
+    <path android:fillColor="#F2F2F2" android:pathData="M26,78h58v3h-58z" />
+</vector>

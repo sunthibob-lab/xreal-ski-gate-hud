@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Head-up display shared by the phone screen and the glasses presentation.
+     Kept to the central area of the frame: the edges of the glasses' field of
+     view are the hardest to read. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingStart="56dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="56dp"
+    android:paddingBottom="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start"
+            android:orientation="vertical">
+            <TextView style="@style/HudLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/time" />
+            <TextView android:id="@+id/hudTime" style="@style/HudValue" android:layout_width="wrap_content" android:layout_height="wrap_content" tools:text="0:00.0" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/hudSpeed"
+                    style="@style/HudValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    tools:text="0"
+                    android:textSize="60sp" />
+                <TextView
+                    style="@style/HudLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/kmh"
+                    android:textColor="@color/hud_text"
+                    android:textSize="18sp" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/hudStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/status_pill"
+                android:fontFamily="sans-serif-condensed"
+                android:letterSpacing="0.2"
+                android:paddingStart="14dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="2dp"
+                tools:text="READY"
+                android:textColor="@color/hud_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/hudCourse"
+                style="@style/HudLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                tools:text="BEGINNER · SIM" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:orientation="vertical">
+            <TextView style="@style/HudLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/gates" />
+            <TextView android:id="@+id/hudGates" style="@style/HudValue" android:layout_width="wrap_content" android:layout_height="wrap_content" tools:text="0/12" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView style="@style/HudLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/next_gate" />
+            <View
+                android:id="@+id/hudGateSwatch"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/gate_swatch" />
+            <TextView
+                android:id="@+id/hudGateColor"
+                style="@style/HudValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                tools:text="RED"
+                android:textColor="@color/gate_red"
+                android:textSize="26sp" />
+        </LinearLayout>
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="sans-serif-condensed"
+            android:letterSpacing="0.12"
+            android:text="@string/safety_banner"
+            android:textColor="@color/warn"
+            android:textSize="11sp" />
+    </LinearLayout>
+</FrameLayout>

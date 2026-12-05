@@ -1,0 +1,29 @@
+{
+    "name": "SkiGates.Runtime",
+    "rootNamespace": "SkiGates",
+    "references": [
+        "SkiGates.Core",
+        "Unity.InputSystem",
+        "Unity.XR.XREAL"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.xreal.xr",
+            "expression": "3.0.0",
+            "define": "SKIGATES_XREAL_SDK"
+        },
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "",
+            "define": "SKIGATES_INPUT_SYSTEM"
+        }
+    ],
+    "noEngineReferences": false
+}

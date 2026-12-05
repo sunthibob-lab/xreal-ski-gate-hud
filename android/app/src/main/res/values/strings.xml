@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ski Gate HUD</string>
+    <string name="safety_title">Simulation only: stay stationary</string>
+    <string name="safety_body">This is an experimental prototype that simulates a slalom course.\n\n• Use it indoors while seated or standing still.\n• Do NOT use it while skiing, walking, cycling or driving.\n• It cannot see real gates, terrain, snow or your position.\n\nThe display covers part of your view. Remove the glasses before moving.</string>
+    <string name="safety_ack">I understand: stationary use</string>
+    <string name="safety_banner">INDOOR SIMULATION · STATIONARY USE ONLY</string>
+    <string name="start">START</string>
+    <string name="pause">PAUSE</string>
+    <string name="resume">RESUME</string>
+    <string name="restart">RUN AGAIN</string>
+    <string name="reset">RESET</string>
+    <string name="speed_down">− SPEED</string>
+    <string name="speed_up">SPEED +</string>
+    <string name="glasses_active">Course is shown on the external display (glasses).\nThis screen is your controller.</string>
+    <string name="next_gate">NEXT GATE</string>
+    <string name="gates">GATES</string>
+    <string name="time">TIME</string>
+    <string name="kmh">km/h</string>
+</resources>

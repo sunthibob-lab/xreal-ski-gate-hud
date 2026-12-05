@@ -1,0 +1,20 @@
+<!-- Compiles Core + Runtime scripts against Unity 2021.3 engine reference assemblies
+     (NuGet "UnityEngine.Modules"). Input System / XREAL code paths are behind
+     #if SKIGATES_* defines and are not compiled here (packages are not on NuGet).
+     Usage: dotnet build unity/ci/RuntimeCompileCheck [-p:UnityDefines="UNITY_2022_2_OR_NEWER;ENABLE_LEGACY_INPUT_MANAGER"] -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UnityDefines Condition="'$(UnityDefines)' == ''">ENABLE_LEGACY_INPUT_MANAGER</UnityDefines>
+    <DefineConstants>$(UnityDefines)</DefineConstants>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../XrealSkiGates/Assets/SkiGates/Core/*.cs" />
+    <Compile Include="../../XrealSkiGates/Assets/SkiGates/Runtime/*.cs" />
+    <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

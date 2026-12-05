@@ -1,0 +1,19 @@
+<!-- Compiles Core + Runtime + Editor scripts against UnityEditor/UnityEngine reference
+     assemblies (NuGet "Unity3D.SDK", Unity 2021.1 API surface).
+     Usage: dotnet build unity/ci/EditorCompileCheck -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>UNITY_EDITOR;ENABLE_LEGACY_INPUT_MANAGER</DefineConstants>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../XrealSkiGates/Assets/SkiGates/Core/*.cs" />
+    <Compile Include="../../XrealSkiGates/Assets/SkiGates/Runtime/*.cs" />
+    <Compile Include="../../XrealSkiGates/Assets/SkiGates/Editor/*.cs" />
+    <PackageReference Include="Unity3D.SDK" Version="2021.1.14.1" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
