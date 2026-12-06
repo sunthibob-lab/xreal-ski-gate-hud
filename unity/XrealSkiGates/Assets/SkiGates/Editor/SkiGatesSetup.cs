@@ -73,7 +73,7 @@ namespace SkiGates.EditorTools
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 200f;
             camGo.AddComponent<HeadPoseDriver>();
-            camGo.transform.position = new Vector3(0, 1.7f, 0);
+            camGo.transform.position = new Vector3(0, SkiGateStyle.EyeHeight, 0);
 
             var app = new GameObject("Ski Gates App").AddComponent<SkiGatesApp>();
             app.xrCamera = cam;

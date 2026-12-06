@@ -16,25 +16,35 @@ class HudBinder(root: View) {
     private val status: TextView = root.findViewById(R.id.hudStatus)
     private val course: TextView = root.findViewById(R.id.hudCourse)
     private val gates: TextView = root.findViewById(R.id.hudGates)
+    private val missed: TextView = root.findViewById(R.id.hudMissed)
     private val swatch: View = root.findViewById(R.id.hudGateSwatch)
     private val gateColor: TextView = root.findViewById(R.id.hudGateColor)
 
     private var lastColor: GateColor? = GateColor.RED
     private var lastStatus: RunStatus? = null
-    private var lastFlash: Boolean? = null
+    private var lastFlash: Int? = null
+    private var lastMissedColor = 0
 
     fun bind(s: RunSnapshot) {
         time.setIfChanged(HudFormat.time(s.elapsedSeconds))
         speed.setIfChanged(HudFormat.speed(s.speedKmh))
-        gates.setIfChanged(HudFormat.gates(s.gatesPassed, s.totalGates))
-        course.setIfChanged("${s.course.level.displayName.uppercase()} · ${s.motionLabel}")
+        gates.setIfChanged(HudFormat.gates(s.gatesCleared, s.totalGates))
+        missed.setIfChanged("${ctx.getString(R.string.missed)} ${s.gatesMissed}")
+        course.setIfChanged("${s.course.level.displayName.uppercase()} · ${s.motionLabel} · ${if (s.autoSteer) "AUTO" else "MANUAL"}")
 
-        // Brief green flash on the counter each time a gate is passed.
-        val flash = s.status == RunStatus.RUNNING && s.elapsedSeconds - s.lastGatePassedAt < 0.4
+        // Brief flash on the counter: green when a gate is cleared, red when one is missed.
+        val running = s.status == RunStatus.RUNNING
+        val flash = when {
+            running && s.elapsedSeconds - s.lastGateMissedAt < 0.6 -> FLASH_MISS
+            running && s.elapsedSeconds - s.lastGatePassedAt < 0.4 -> FLASH_CLEAR
+            else -> FLASH_NONE
+        }
         if (flash != lastFlash) {
-            gates.setTextColor(ctx.getColor(if (flash) R.color.accent else R.color.hud_text))
+            gates.setTextColor(ctx.getColor(when (flash) { FLASH_CLEAR -> R.color.accent; FLASH_MISS -> R.color.gate_red; else -> R.color.hud_text }))
             lastFlash = flash
         }
+        val missedColor = if (flash == FLASH_MISS) R.color.gate_red else if (s.gatesMissed > 0) R.color.warn else R.color.hud_dim
+        if (missedColor != lastMissedColor) { missed.setTextColor(ctx.getColor(missedColor)); lastMissedColor = missedColor }
 
         if (s.status != lastStatus) {
             status.text = s.status.label
@@ -61,6 +71,12 @@ class HudBinder(root: View) {
             swatch.backgroundTintList = ColorStateList.valueOf(c)
             lastColor = color
         }
+    }
+
+    private companion object {
+        const val FLASH_NONE = 0
+        const val FLASH_CLEAR = 1
+        const val FLASH_MISS = 2
     }
 
     private fun TextView.setIfChanged(value: String) {

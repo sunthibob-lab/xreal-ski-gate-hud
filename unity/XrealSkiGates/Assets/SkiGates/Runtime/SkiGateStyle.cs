@@ -5,10 +5,10 @@ namespace SkiGates
     /// <summary>Visual constants. Keep in step with SceneStyle in the Android core module.</summary>
     public static class SkiGateStyle
     {
-        public const float EyeHeight = 1.7f;
-        public const float PoleHeight = 2.1f;
+        public const float EyeHeight = 1.5f;
+        public const float PoleHeight = 2.4f;
         public const float PoleThickness = 0.16f;
-        public const float PanelHeight = 0.5f;
+        public const float PanelHeight = 0.4f;
         public const float ViewAheadM = 120f;
         public const float FogStart = 55f;
         public const float FogEnd = 120f;

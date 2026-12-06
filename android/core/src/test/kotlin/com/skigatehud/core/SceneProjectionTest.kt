@@ -47,17 +47,21 @@ class SceneProjectionTest {
     @Test fun cameraFollowsRacingLine() {
         val s = RunSession(CourseLevel.ADVANCED)
         s.start()
-        repeat(60 * 8) { s.update(1.0 / 60) }
+        repeat(60 * 3) { s.update(1.0 / 60) }
+        s.steer = 0.6
+        repeat(30) { s.update(1.0 / 60) }
         val snap = s.snapshot()
         val cam = SceneBuilder.build(snap, 0.0).camera
         assertTrue(kotlin.math.abs(cam.eyeX - snap.lateralM.toFloat()) < 1e-4)
         assertTrue(cam.targetZ < cam.eyeZ, "camera must look downhill (-Z)")
+        assertTrue(cam.targetX > cam.eyeX, "camera looks the way the skier is heading")
     }
 
     @Test fun writePreviews() {
         val dir = File(System.getProperty("preview.dir") ?: "build/preview").apply { mkdirs() }
         for (level in CourseLevel.entries) {
             val s = RunSession(level)
+            s.autoSteer = true
             s.start()
             for ((i, t) in listOf(0.0, 4.0, 12.0).withIndex()) {
                 while (s.elapsedSeconds < t) s.update(1.0 / 60)

@@ -12,7 +12,11 @@
     <string name="reset">RESET</string>
     <string name="speed_down">− SPEED</string>
     <string name="speed_up">SPEED +</string>
-    <string name="glasses_active">Course is shown on the external display (glasses).\nThis screen is your controller.</string>
+    <string name="glasses_active">Course is shown on the glasses.\nTouch and slide here to steer.</string>
+    <string name="steer_hint">◀  TOUCH &amp; SLIDE TO STEER  ▶</string>
+    <string name="assist_off">AUTO STEER: OFF</string>
+    <string name="assist_on">AUTO STEER: ON</string>
+    <string name="missed">MISSED</string>
     <string name="next_gate">NEXT GATE</string>
     <string name="gates">GATES</string>
     <string name="time">TIME</string>

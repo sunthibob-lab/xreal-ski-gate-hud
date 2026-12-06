@@ -32,11 +32,11 @@ object SceneStyle {
     const val FOG_START = 55f
     const val FOG_END = 120f
     const val VIEW_AHEAD_M = 120.0
-    const val EYE_HEIGHT = 1.7f
+    const val EYE_HEIGHT = 1.5f  // crouched racing stance; below the gate panel
 
-    const val POLE_HEIGHT = 2.1f
+    const val POLE_HEIGHT = 2.4f
     const val POLE_THICKNESS = 0.16f
-    const val PANEL_HEIGHT = 0.5f
+    const val PANEL_HEIGHT = 0.4f
 
     // Bright, saturated, high-contrast colours. Black renders transparent on XREAL glasses.
     val RED = floatArrayOf(1.0f, 0.10f, 0.08f)
@@ -62,10 +62,12 @@ object SceneBuilder {
         val d = s.distanceM
         val course = s.course
 
-        // Camera rides the racing line; look-ahead target is blended so the
-        // view sways gently with the turns instead of snapping to each gate.
-        val eyeX = course.lateralAt(d).toFloat()
-        val aheadX = (course.lateralAt(d + 14.0) * 0.55 + eyeX * 0.45).toFloat()
+        // Camera rides with the skier; the look-ahead point follows the skier's
+        // heading (lateral vs forward speed), so steering visibly turns the view.
+        val eyeX = s.lateralM.toFloat()
+        val forward = kotlin.math.max(s.speedKmh / 3.6, 1.0)
+        val headingTan = (s.lateralVelocityMps / forward).coerceIn(-1.0, 1.0)
+        val aheadX = (s.lateralM + headingTan * 20.0 * 0.6).toFloat()
         val camera = CameraPose(
             eyeX, SceneStyle.EYE_HEIGHT, (-d).toFloat(),
             aheadX, 1.0f, (-(d + 20.0)).toFloat(),

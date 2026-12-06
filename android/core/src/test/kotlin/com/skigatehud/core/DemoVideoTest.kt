@@ -22,7 +22,7 @@ class DemoVideoTest {
             repeat((seconds * fps).toInt()) { s.update(dt); clock += dt; frame(s, notice) }
         }
 
-        val s = RunSession(CourseLevel.BEGINNER)
+        val s = RunSession(CourseLevel.BEGINNER).apply { autoSteer = true }
         hold(s, 2.0, "SIMULATION ONLY\nUse while stationary")
         hold(s, 1.0)
         s.start()

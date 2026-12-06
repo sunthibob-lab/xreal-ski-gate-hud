@@ -11,7 +11,7 @@ namespace SkiGates.Core
     public sealed class CourseLevel
     {
         public static readonly CourseLevel Beginner = new CourseLevel("Beginner", 12, 16.0, 2.0, 4.5, 25, 10, 45);
-        public static readonly CourseLevel Advanced = new CourseLevel("Advanced", 24, 11.0, 3.6, 3.5, 45, 20, 90);
+        public static readonly CourseLevel Advanced = new CourseLevel("Advanced", 24, 11.0, 2.6, 3.5, 45, 20, 90);
         public static readonly IReadOnlyList<CourseLevel> All = new[] { Beginner, Advanced };
 
         public string DisplayName { get; }

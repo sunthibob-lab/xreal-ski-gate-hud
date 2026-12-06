@@ -69,6 +69,8 @@ class MainActivitySmokeTest {
         assertEquals("RED", a.text(R.id.hudGateColor))
         assertEquals("0/12", a.text(R.id.hudGates))
 
+        a.click(R.id.btnAssist) // hands-free: every gate is cleared, so the count is deterministic
+        assertEquals("AUTO STEER: ON", a.text(R.id.btnAssist))
         a.click(R.id.btnStartPause)
         assertEquals("PAUSE", a.text(R.id.btnStartPause))
         advance(6.0)
@@ -79,6 +81,7 @@ class MainActivitySmokeTest {
         advance(4.0)
         val passed = a.text(R.id.hudGates).substringBefore('/').toInt()
         assertTrue("expected gates to be passed, got $passed", passed in 2..4)
+        assertEquals("MISSED 0", a.text(R.id.hudMissed))
         assertEquals(if (passed % 2 == 0) "RED" else "BLUE", a.text(R.id.hudGateColor))
 
         a.click(R.id.btnStartPause)
@@ -122,6 +125,40 @@ class MainActivitySmokeTest {
         a.onKeyDown(KeyEvent.KEYCODE_R, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_R))
         advance(0.1)
         assertEquals("READY", a.text(R.id.hudStatus))
+    }
+
+    @Test fun touchSteeringDrivesInput() {
+        val a = launch()
+        acknowledgeSafety()
+        a.click(R.id.btnStartPause)
+        advance(2.0)
+        val area = a.findViewById<View>(R.id.courseArea)
+        val indicator = a.findViewById<SteerIndicatorView>(R.id.steerIndicator)
+        val y = area.height / 2f
+        val down = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, area.width * 0.9f, y, 0)
+        area.dispatchTouchEvent(down)
+        advance(0.5)
+        assertTrue("touching the right side steers right: ${indicator.steer}", indicator.steer > 0.9f)
+        val move = android.view.MotionEvent.obtain(0, 100, android.view.MotionEvent.ACTION_MOVE, area.width * 0.2f, y, 0)
+        area.dispatchTouchEvent(move)
+        advance(0.2)
+        assertTrue("sliding left steers left: ${indicator.steer}", indicator.steer < -0.5f)
+        val up = android.view.MotionEvent.obtain(0, 200, android.view.MotionEvent.ACTION_UP, area.width * 0.2f, y, 0)
+        area.dispatchTouchEvent(up)
+        advance(0.1)
+        assertEquals(0f, indicator.steer)
+    }
+
+    @Test fun keyboardSteering() {
+        val a = launch()
+        acknowledgeSafety()
+        val indicator = a.findViewById<SteerIndicatorView>(R.id.steerIndicator)
+        a.onKeyDown(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+        advance(0.1)
+        assertEquals(-1f, indicator.steer)
+        a.onKeyUp(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT))
+        advance(0.1)
+        assertEquals(0f, indicator.steer)
     }
 
     @Test fun pausingActivityPausesRun() {

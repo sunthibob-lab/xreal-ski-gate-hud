@@ -45,9 +45,10 @@ class RunSessionTest {
 
     @Test fun countsEveryGateAndFinishes() {
         val s = RunSession(CourseLevel.ADVANCED)
+        s.autoSteer = true
         val passed = mutableListOf<Int>()
         var finished = false
-        s.onGatePassed = { passed += it.index }
+        s.onGatePassed = { g, cleared -> passed += g.index; assertTrue(cleared, "auto-steer must clear gate ${g.index}") }
         s.onFinished = { finished = true }
         s.start()
         s.run(300.0)
@@ -56,6 +57,8 @@ class RunSessionTest {
         assertEquals((0 until CourseLevel.ADVANCED.gateCount).toList(), passed)
         val snap = s.snapshot()
         assertEquals(snap.totalGates, snap.gatesPassed)
+        assertEquals(snap.totalGates, snap.gatesCleared)
+        assertEquals(0, snap.gatesMissed)
         assertNull(snap.nextGate)
         assertEquals("FINISH", HudFormat.gateColor(snap.currentGateColor))
     }
@@ -99,6 +102,60 @@ class RunSessionTest {
         val s = RunSession(CourseLevel.BEGINNER)
         s.start(); s.update(5.0)
         assertTrue(s.elapsedSeconds <= 0.1 + 1e-9)
+    }
+
+    @Test fun skiingStraightMissesOffsetGates() {
+        val s = RunSession(CourseLevel.ADVANCED) // gates sit ~1.8..3.4 m off-centre, only 3.5 m wide
+        val missed = mutableListOf<Int>()
+        s.onGatePassed = { g, cleared -> if (!cleared) missed += g.index }
+        s.start(); s.run(300.0)
+        assertEquals(RunStatus.FINISHED, s.status)
+        assertEquals(CourseLevel.ADVANCED.gateCount, s.gatesMissed)
+        assertEquals(0, s.gatesCleared)
+        assertEquals((0 until CourseLevel.ADVANCED.gateCount).toList(), missed)
+    }
+
+    @Test fun steeringMovesSkierSmoothlyAndStaysOnPiste() {
+        val s = RunSession(CourseLevel.BEGINNER)
+        s.start(); s.run(3.0)
+        s.steer = 1.0
+        s.update(1.0 / 60)
+        val v1 = s.lateralVelocityMps
+        assertTrue(v1 > 0 && v1 < s.maxLateralMps(), "lateral speed ramps, not instant: $v1")
+        s.run(1.0)
+        assertTrue(s.lateralM > 1.0, "steering right moves right: ${s.lateralM}")
+        s.steer = -5.0 // clamped
+        assertEquals(-1.0, s.steer)
+        s.run(20.0)
+        assertEquals(-RunSession.PISTE_HALF_WIDTH_M, s.lateralM, 1e-9)
+    }
+
+    @Test fun steeringIsIgnoredWhilePaused() {
+        val s = RunSession(CourseLevel.BEGINNER)
+        s.steer = 1.0
+        s.run(2.0)
+        assertEquals(0.0, s.lateralM)
+    }
+
+    @Test fun manualSteeringCanClearAGate() {
+        // A simple "player": steer towards the next gate centre.
+        val s = RunSession(CourseLevel.ADVANCED)
+        s.start()
+        repeat(60 * 300) {
+            val g = s.snapshot().nextGate
+            if (g != null) s.steer = ((g.centerX - s.lateralM) / 1.5).coerceIn(-1.0, 1.0)
+            s.update(1.0 / 60)
+        }
+        assertEquals(RunStatus.FINISHED, s.status)
+        assertTrue(s.gatesCleared >= CourseLevel.ADVANCED.gateCount - 2, "player cleared ${s.gatesCleared}")
+    }
+
+    @Test fun resetClearsSteeringState() {
+        val s = RunSession(CourseLevel.BEGINNER)
+        s.start(); s.steer = 1.0; s.run(5.0)
+        s.reset()
+        assertEquals(0.0, s.lateralM); assertEquals(0.0, s.lateralVelocityMps)
+        assertEquals(0, s.gatesCleared); assertEquals(0, s.gatesMissed)
     }
 
     @Test fun hudFormatting() {

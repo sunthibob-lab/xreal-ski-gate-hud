@@ -1,24 +1,29 @@
-# XREAL Virtual Ski Gate HUD — Version 1 (prototype)
+# XREAL Virtual Ski Gate HUD — v1.1 (interactive prototype)
 
 > ⚠️ **Safety: simulation only.** This is an experimental prototype for **stationary, indoor use**
 > (seated or standing still). Do **not** use it while skiing, walking, cycling or driving.
 > The XREAL Air 2 has no outward-facing cameras: the app **cannot** see real gates, snow,
 > terrain or your position. Everything shown is a simulated course.
 
-Virtual slalom gates (alternating red and blue, each two poles plus a horizontal panel) come
-towards you down a simulated course. They float in front of you on the glasses, with a minimal
-racing HUD: speed, run time, gates passed, next gate colour and run status.
+An **interactive** slalom game. Alternating red and blue gates (each two poles plus a
+horizontal panel) are rendered **live with OpenGL ES 3.0**, every frame, from the simulated
+skier's position. **You steer** the skier through them (touch and slide, D-pad, keyboard or
+gamepad). Each gate is judged **CLEARED** or **MISSED** the moment you reach it. A minimal HUD
+shows speed, run time, gates cleared, missed gates, next gate colour and run status.
+
+**There is no video in the app.** Nothing is pre-rendered. The run depends entirely on your
+inputs (steering, speed, pause), and no two runs are the same.
+
+![Live run on an Android emulator (real APK, real-time GL render)](docs/images/emulator_live_run.png)
+
+*Above: a screenshot of `SkiGateHud-v1.1.0` running on an Android 11 emulator (2160×1080),
+taken mid-run on the Advanced course with auto-steer on.*
 
 | Course preview (beginner, start) | Course preview (advanced, running) |
 |---|---|
 | ![](docs/images/preview_beginner_start.png) | ![](docs/images/preview_advanced_running.png) |
 
-**Demo video:** [`docs/demo_run.mp4`](docs/demo_run.mp4) is a 50 s run rendered from the app's
-simulation and scene code. Regenerate it with
-`./gradlew :core:test --tests '*DemoVideoTest*' -PdemoDir=build/demo` (run inside `android/`), then
-`ffmpeg -framerate 30 -i core/build/demo/frame_%05d.png -pix_fmt yuv420p demo.mp4`.
-
-Controller screen (phone / Beam Pro):
+Controller screen layout (Robolectric render, no GPU):
 
 ![](docs/images/controller_screen.png)
 
@@ -57,10 +62,10 @@ inspected.
 | | A. Native Android app (`android/`) | B. Unity + XREAL SDK project (`unity/`) |
 |---|---|---|
 | Tech | Kotlin, OpenGL ES 3.0, plain Android SDK (no XREAL SDK) | Unity 2022.3 LTS, C#, XREAL SDK 3.1.0 |
-| Status | **Built here. APKs in `dist/`.** 25 JVM tests pass, lint has 0 errors | C# **compile-checked here** against Unity reference assemblies; core tests pass. **You build the APK on Windows.** |
+| Status | **Built here. APKs in `dist/`.** 33 JVM tests pass, lint has 0 errors, verified running on an Android emulator | C# **compile-checked here** against Unity reference assemblies; core tests pass. **You build the APK on Windows.** |
 | Head tracking | None: the course is fixed in the view | 3DoF via XREAL (`XRInputSubsystem` "XREAL Head Tracking"), course recentred to where you face |
 | Glasses output | Uses Android's **Presentation API** when the glasses appear as a secondary display; otherwise renders on the device screen (see §2.4) | Stereo rendering through the XREAL display subsystem |
-| Controls | On-screen buttons, keyboard, gamepad, BT remote | Beam Pro virtual-controller gestures and keyboard |
+| Controls | Touch steering, on-screen buttons, keyboard, gamepad, BT remote | Beam Pro virtual-controller gestures and keyboard (no steering yet: follows the racing line) |
 
 ---
 
@@ -70,15 +75,15 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v1.0.0-debug.apk`: debuggable build
-* `SkiGateHud-v1.0.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v1.1.0-debug.apk`: debuggable build
+* `SkiGateHud-v1.1.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v1.0.0-release.apk
+adb install -r dist\SkiGateHud-v1.1.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).
@@ -87,28 +92,75 @@ You can also copy the APK to the Beam Pro and open it in the file manager (allow
 
 1. Launch **Ski Gate HUD**. Read the safety notice and confirm **"I understand: stationary use"**.
    The controls stay locked until you confirm.
-2. **START** begins the run. Speed ramps smoothly up to the target speed, and gates approach and pass.
-3. **PAUSE / RESUME**, **RESET** (back to the start line), **− SPEED / SPEED +** (±5 km/h,
-   limited per course), **BEGINNER / ADVANCED** (only when not running).
-4. At the finish arch the status changes to **FINISHED**; **RUN AGAIN** restarts.
+2. **START** begins the run. Speed ramps up to the target speed, the timer counts, and gates
+   come towards you.
+3. **Steer:** touch the course area and slide. Left of centre steers left and right of centre
+   steers right; the further out you touch, the harder you carve. Lift your finger to go straight.
+   The indicator above the hint shows your steering.
+4. Pass **between the poles** to clear a gate (green flash). Pass outside them and it counts as
+   **MISSED** (red flash).
+5. **AUTO STEER: ON** makes the skier follow the racing line by itself (hands-free demo or
+   accessibility mode).
+6. Other controls: **PAUSE / RESUME**; **RESET** (back to the start line); **− SPEED / SPEED +**
+   (±5 km/h, limited per course); **BEGINNER / ADVANCED** (only when not running).
+7. At the finish arch the status changes to **FINISHED**; **RUN AGAIN** restarts.
 
-| Course | Gates | Spacing | Gate width | Default speed | Speed range |
-|---|---|---|---|---|---|
-| Beginner | 12 | ~16 m | 4.5 m | 25 km/h | 10–45 km/h |
-| Advanced | 24 | ~11 m | 3.5 m | 45 km/h | 20–90 km/h |
+| Course | Gates | Spacing | Gate width | Gate offset | Default speed | Speed range |
+|---|---|---|---|---|---|---|
+| Beginner | 12 | ~16 m | 4.5 m | ±2.0 m | 25 km/h | 10–45 km/h |
+| Advanced | 24 | ~11 m | 3.5 m | ±2.6 m | 45 km/h | 20–90 km/h |
 
-Keyboard / gamepad / Bluetooth remote: `Space`/`Enter`/`A`/Play-Pause = start/pause,
-`R`/`B` = reset, `↑`/`+` and `↓`/`−` = speed, `C`/`Y` = switch course.
+Keyboard / gamepad / Bluetooth remote:
+
+* `←`/`→` (D-pad) or `A`/`D`, or the left stick: steer
+* `Space`/`Enter`/gamepad `A`/Play-Pause: start, pause or resume
+* `R`/gamepad `B`: reset
+* `↑`/`+` and `↓`/`−`: speed
+* `C`/gamepad `Y`: switch course
+* `S`: auto-steer on/off
 
 The run auto-pauses when the app goes to the background.
 
+**How the simulation works.** Forward speed comes from `SimulatedMotionSource`, which ramps
+smoothly toward the target speed. Lateral motion comes from your steering. The fastest sideways
+speed is 75% of the forward speed (at least 2.5 m/s), with about 0.15 s of edge response, and
+the piste is ±12 m wide. The camera sits at the skier's position and yaws with the heading, so
+the gates move across the view as you carve. Everything lives in `android/core` (pure Kotlin,
+unit-tested). The app drives it once per display frame (`Choreographer`) and the GL thread draws
+the latest snapshot.
+
 ### 2.3 HUD
 
-Top: **run time** (left), **speed in km/h** (centre, large), **gates passed / total** (right;
-flashes green on each gate). Centre: **status** pill (READY / RUNNING / PAUSED / FINISHED) and
-course name. Bottom: **NEXT GATE** colour swatch and name, plus the safety banner. In 3D, the
-next gate pulses gently and has a white bar on top. Distant gates fade to black, which is
-transparent on the glasses.
+Top: **run time** (left, live to 0.1 s); **speed in km/h** (centre, large); **gates cleared /
+total** (right, flashes green on a clear) with **MISSED n** under it (turns red and flashes on a
+miss). Centre: **status** pill (READY / RUNNING / PAUSED / FINISHED) and
+`COURSE · SIM · MANUAL|AUTO`. Bottom: steering indicator, **NEXT GATE** colour swatch and name,
+and the safety banner. In 3D, the next gate pulses gently and has a white bar on top. Distant
+gates fade to black, which is transparent on the glasses.
+
+### 2.3.1 How to test each feature
+
+Live state log: connect over USB, then
+
+```bash
+adb logcat -s SkiGateHud
+```
+
+Every second (and on every button, key, gate and status change) the app logs one line, e.g.
+`gate 3 RED CLEARED | status=RUNNING time=5.6 speed=45 target=45 steer=0.00 x=-3.26 cleared=3 missed=0/24 course=ADVANCED auto=true display=PHONE`.
+
+| # | Feature | How to test | Expected |
+|---|---|---|---|
+| 1 | No video, live render | Start a run, then steer or change speed | The view reacts at once; every run differs |
+| 2 | Real-time gates | Watch the course while running | Gates grow, slide past and leave the view; distant ones fade |
+| 3 | Gates follow the skier | Hold a finger on the right side | The skier moves right, the view yaws, gates drift left; `x=` rises in the log |
+| 4 | Speed | Tap **SPEED +** a few times while running | km/h ramps smoothly to the new target; gates approach faster |
+| 5 | Timer | Watch TIME | It counts up in 0.1 s steps while RUNNING |
+| 6 | Start / Pause / Resume / Reset | START, then PAUSE (wait 5 s), RESUME, then RESET | Paused: time freezes, speed eases to 0, status PAUSED. Resume: continues from the same time and gate. Reset: 0:00.0, READY, counters 0 |
+| 7 | Beginner / Advanced | While READY, tap the course button | Gates total 12 ↔ 24, default speed 25 ↔ 45; the button is disabled while running |
+| 8 | Red/blue alternate | Look at the gates, or the log | RED, BLUE, RED… and NEXT GATE alternates |
+| 9 | Clear / miss | Run with no steering; then use AUTO STEER: ON | No steering misses the offset gates (e.g. 5/12, MISSED 7); auto-steer clears all 24/24 |
+| 10 | Glasses | Connect the Air 2 to the Beam Pro and launch | Either the course goes to the glasses (log `display=GLASSES`, Beam Pro shows the controller) or it renders on the virtual screen (`display=PHONE`); see §2.4 |
 
 ### 2.4 How it reaches the glasses (please read)
 
@@ -261,9 +313,11 @@ part of the Air 2's field of view.
 |---|---|
 | `android` Gradle build: debug + release APK | ✅ builds (AGP 8.13.2, Kotlin 2.1.21, compileSdk 35, minSdk 29) |
 | Android Lint | ✅ 0 errors (benign warnings: targetSdk 34 on purpose, fixed landscape) |
-| Core unit tests (course, run state machine, speed ramp, pause, finish, formatting) | ✅ 15/15 |
+| Core unit tests (course, run state machine, speed ramp, pause, finish, formatting, steering) | ✅ 20/20 |
 | Projection tests (next gate on-screen and ≥ 8% of frame height, camera follows line) + preview renders | ✅ 3/3 |
-| Robolectric smoke tests on the real activity and layouts (safety lock, start/pause/reset, speed, course switch, keyboard, auto-pause on background) | ✅ 6/6, plus layout screenshot |
+| Core steering tests (clear/miss judging, smooth carving, piste edge, steering ignored while paused, a manually steered run clears ≥ 22/24, auto-steer clears all) | ✅ included above |
+| Robolectric smoke tests on the real activity and layouts (safety lock, start/pause/reset, speed, course switch, keyboard, touch steering, keyboard steering, auto-pause on background) | ✅ 8/8, plus layout screenshot |
+| **Real APK on an Android 11 emulator** (x86_64, 2160×1080, SwiftShader GLES 3) | ✅ launches, safety lock works, live GL render; checked through the state log: START, touch steering (`steer=1.00`, skier carved to the piste edge and missed the gates), PAUSE (time held at 17.0 s while speed eased to 0), RESUME (continued from 14.1 s), RESET (keyboard `R`), course switch to ADVANCED (24 gates, 45 km/h), SPEED −/+ (target 45 → 40), AUTO STEER (24/24 cleared, twice), finish |
 | Unity core EditMode tests, run with NUnit under .NET 8 at C# 9 | ✅ 8/8 (incl. touchpad tap/swipe recogniser) |
 | Unity Runtime scripts compiled against Unity 2021.3 engine reference assemblies (both `UNITY_2022_2_OR_NEWER` variants) | ✅ 0 errors, 0 warnings |
 | Unity Editor tooling compiled against `UnityEditor.dll` reference assemblies | ✅ 0 errors, 0 warnings |
@@ -285,8 +339,8 @@ dotnet build unity/ci/EditorCompileCheck
 
 **Not tested (needs your hardware or a licensed Unity editor):**
 
-* Running either APK on a Beam Pro with Air 2 glasses (no device or emulator was available).
-  The OpenGL renderer has not run on a GPU; its shader mirrors the CPU preview shading.
+* Running either APK on a real Beam Pro with Air 2 glasses (no hardware here; the native APK was
+  run on an emulator only, with software GL).
 * Whether Beam Pro hands a non-SDK app a presentation display for the glasses (§2.4).
 * The Unity project opening, importing and building in the Unity Editor, plus the code inside
   `#if SKIGATES_XREAL_SDK / SKIGATES_INPUT_SYSTEM`. Those APIs were checked against source, but
@@ -302,6 +356,8 @@ dotnet build unity/ci/EditorCompileCheck
 
 * Simulation only. No GPS, no sensors, no real gates or terrain, by design (§ Safety).
 * Native app: no head tracking. The view is fixed to the screen or glasses.
+* Unity project: steering, clear/miss judging and auto-steer are only in the native app so far.
+  The Unity version still follows the racing line (gate proportions were updated to match).
 * The course is generated from a fixed seed, so the same layout repeats for each level.
 * Release APK is signed with the debug key.
 

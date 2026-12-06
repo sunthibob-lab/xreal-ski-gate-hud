@@ -20,7 +20,7 @@ enum class CourseLevel(
 ) {
     BEGINNER("Beginner", gateCount = 12, gateSpacingM = 16.0, lateralOffsetM = 2.0, gateWidthM = 4.5,
         defaultSpeedKmh = 25.0, minSpeedKmh = 10.0, maxSpeedKmh = 45.0),
-    ADVANCED("Advanced", gateCount = 24, gateSpacingM = 11.0, lateralOffsetM = 3.6, gateWidthM = 3.5,
+    ADVANCED("Advanced", gateCount = 24, gateSpacingM = 11.0, lateralOffsetM = 2.6, gateWidthM = 3.5,
         defaultSpeedKmh = 45.0, minSpeedKmh = 20.0, maxSpeedKmh = 90.0);
 
     fun next(): CourseLevel = entries[(ordinal + 1) % entries.size]
