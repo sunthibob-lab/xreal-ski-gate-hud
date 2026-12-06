@@ -13,7 +13,14 @@ data class GeoGate(val point: GeoPoint, val color: GateColor, val widthM: Double
  * direction: its panel is perpendicular to the line from the previous gate to
  * the next one.
  */
-data class GeoCourse(val name: String, val gates: List<GeoGate>) {
+data class GeoCourse(
+    val name: String,
+    val gates: List<GeoGate>,
+    /** Ski hill / resort name, typed by the user. */
+    val hill: String? = null,
+    /** Hill steepness set by the user in the course editor (an estimate, not a measurement). */
+    val slopeDeg: Double? = null,
+) {
 
     /** Same course with colours re-alternated (RED first). */
     fun normalized(): GeoCourse = copy(gates = gates.mapIndexed { i, g ->
@@ -24,6 +31,33 @@ data class GeoCourse(val name: String, val gates: List<GeoGate>) {
         copy(gates = gates + GeoGate(point, GateColor.RED, widthM)).normalized()
 
     fun withoutLastGate(): GeoCourse = copy(gates = gates.dropLast(1))
+
+    fun withoutGate(i: Int): GeoCourse = if (i in gates.indices) copy(gates = gates.filterIndexed { j, _ -> j != i }).normalized() else this
+
+    /** Gate [i] moved to [point] (altitude dropped: an edited position has no measured altitude). */
+    fun movedGate(i: Int, point: GeoPoint): GeoCourse =
+        if (i in gates.indices) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.copy(point = point.copy(altM = null)) else g }) else this
+
+    /**
+     * Whole course turned by [deg] (clockwise from above) around the first gate: changes the
+     * course direction while keeping its shape. Altitudes are dropped (positions changed).
+     */
+    fun rotated(deg: Double): GeoCourse {
+        if (gates.size < 2 || deg == 0.0) return this
+        val p = LocalProjection(gates[0].point.copy(altM = null))
+        val a = Math.toRadians(deg)
+        return copy(gates = gates.mapIndexed { i, g ->
+            if (i == 0) g else {
+                val e = p.toLocal(g.point)
+                val east = e.east * kotlin.math.cos(a) + e.north * kotlin.math.sin(a)
+                val north = -e.east * kotlin.math.sin(a) + e.north * kotlin.math.cos(a)
+                g.copy(point = p.toGeo(Enu(east, north)))
+            }
+        })
+    }
+
+    /** Overall course direction, first gate to last gate (degrees clockwise from north), or null. */
+    val bearingDeg: Double? get() = if (gates.size >= 2) Geo.bearingDeg(gates.first().point, gates.last().point) else null
 
     /** Projection origin: the first gate (or [fallback] for an empty course). */
     fun projection(fallback: GeoPoint? = null): LocalProjection? =

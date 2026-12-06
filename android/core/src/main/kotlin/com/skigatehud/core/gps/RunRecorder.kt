@@ -20,6 +20,8 @@ data class RecordedRun(
     /** Recording time excluding pauses; null for imported files (derived from timestamps). */
     val activeSeconds: Double?,
     val courseName: String? = null,
+    /** Ski hill / resort name the user set when the run was recorded (not derived from GPS). */
+    val hill: String? = null,
 )
 
 /** What the dashboard shows each update. */
@@ -30,6 +32,13 @@ data class LiveStats(
     val speed: SpeedEstimate,
     val maxSpeedMps: Double,
     val pointCount: Int,
+    /** Distance / recording time, from measured values; null until there is a usable fix and 5 s of time. */
+    val avgSpeedMps: Double? = null,
+    /** Last GPS altitude of a usable fix (metres) and its vertical accuracy if reported. GPS altitude is ±2-3× horizontal error. */
+    val altitudeM: Double? = null,
+    val verticalAccuracyM: Double? = null,
+    /** Summed descent from usable GPS altitudes with [DescentAccumulator.HYSTERESIS_M] hysteresis; null with < 2 samples. */
+    val descentM: Double? = null,
 )
 
 /**
@@ -44,6 +53,9 @@ class RunRecorder {
     private val points = ArrayList<TrackPoint>()
     private val speedEstimator = SpeedEstimator()
     private val distance = DistanceAccumulator()
+    private val descent = DescentAccumulator()
+    private var usableFixes = 0
+    private var lastAltFix: GpsFix? = null
     private var segment = 0
     private var activeNanos = 0L
     private var resumedAtNanos = 0L
@@ -57,7 +69,7 @@ class RunRecorder {
     val distanceM: Double get() = distance.distanceM
 
     fun start(nowNanos: Long, wallClockMs: Long) {
-        points.clear(); speedEstimator.reset(); distance.reset()
+        points.clear(); speedEstimator.reset(); distance.reset(); descent.reset(); usableFixes = 0; lastAltFix = null
         segment = 0; activeNanos = 0; maxSpeedMps = 0.0; lastSpeed = SpeedEstimate.NONE
         startTimeMs = wallClockMs
         resumedAtNanos = nowNanos
@@ -78,10 +90,10 @@ class RunRecorder {
         state = RecordingState.RECORDING
     }
 
-    fun stop(nowNanos: Long, name: String, courseName: String? = null): RecordedRun {
+    fun stop(nowNanos: Long, name: String, courseName: String? = null, hill: String? = null): RecordedRun {
         if (state == RecordingState.RECORDING) activeNanos += nowNanos - resumedAtNanos
         state = RecordingState.STOPPED
-        return RecordedRun(name, startTimeMs, points.toList(), activeNanos / 1e9, courseName)
+        return RecordedRun(name, startTimeMs, points.toList(), activeNanos / 1e9, courseName, hill)
     }
 
     fun elapsedSeconds(nowNanos: Long): Double = when (state) {
@@ -97,9 +109,19 @@ class RunRecorder {
         if (state != RecordingState.RECORDING) return speed
         points += TrackPoint(fix, segment, speed.mps, speed.source)
         distance.add(fix, speed)
-        speed.mps?.let { maxSpeedMps = max(maxSpeedMps, it) }
+        if (fix.isUsable()) {
+            usableFixes++
+            fix.altitudeM?.let { descent.add(it); lastAltFix = fix }
+            speed.mps?.let { maxSpeedMps = max(maxSpeedMps, it) }
+        }
         return speed
     }
 
-    fun live(nowNanos: Long) = LiveStats(state, elapsedSeconds(nowNanos), distance.distanceM, lastSpeed, maxSpeedMps, points.size)
+    fun live(nowNanos: Long): LiveStats {
+        val t = elapsedSeconds(nowNanos)
+        return LiveStats(state, t, distance.distanceM, lastSpeed, maxSpeedMps, points.size,
+            avgSpeedMps = if (usableFixes > 0 && t >= 5.0) distance.distanceM / t else null,
+            altitudeM = lastAltFix?.altitudeM, verticalAccuracyM = lastAltFix?.verticalAccuracyM,
+            descentM = descent.totalM)
+    }
 }

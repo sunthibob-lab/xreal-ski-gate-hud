@@ -48,7 +48,11 @@ object Gpx {
 
     fun writeCourse(course: GeoCourse): String {
         val sb = StringBuilder()
-        header(sb, course.name, null, "<sgh:kind>course</sgh:kind>")
+        header(sb, course.name, null, buildString {
+            append("<sgh:kind>course</sgh:kind>")
+            course.hill?.let { append("<sgh:hill>${esc(it)}</sgh:hill>") }
+            course.slopeDeg?.let { append("<sgh:slope>${num(it, 1)}</sgh:slope>") }
+        })
         waypoints(sb, course)
         sb.append("</gpx>\n")
         return sb.toString()
@@ -60,6 +64,7 @@ object Gpx {
             append("<sgh:kind>run</sgh:kind>")
             run.activeSeconds?.let { append("<sgh:activeSeconds>${num(it, 2)}</sgh:activeSeconds>") }
             run.courseName?.let { append("<sgh:course>${esc(it)}</sgh:course>") }
+            run.hill?.let { append("<sgh:hill>${esc(it)}</sgh:hill>") }
         }
         header(sb, run.name, run.startTimeMs, ext)
         if (course != null) waypoints(sb, course)
@@ -116,6 +121,8 @@ object Gpx {
                     ext?.let { text(it, "width") }?.toDoubleOrNull() ?: GeoGate.DEFAULT_WIDTH_M,
                 )
             },
+            hill = metaExt?.let { text(it, "hill") },
+            slopeDeg = metaExt?.let { text(it, "slope") }?.toDoubleOrNull()?.takeIf { it in 0.0..60.0 },
         ).normalized()
 
         val points = ArrayList<TrackPoint>()
@@ -151,6 +158,7 @@ object Gpx {
             points = points,
             activeSeconds = metaExt?.let { text(it, "activeSeconds") }?.toDoubleOrNull(),
             courseName = metaExt?.let { text(it, "course") },
+            hill = metaExt?.let { text(it, "hill") },
         )
         return GpxContent(run, course)
     }

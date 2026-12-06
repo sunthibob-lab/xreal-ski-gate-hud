@@ -41,6 +41,7 @@ object GeoSceneBuilder {
         course: GeoCourse, projection: LocalProjection, camera: CameraPose,
         overlay: GeoOverlay = GeoOverlay(), animTimeSeconds: Double = 0.0,
         fogEnd: Float = 400f, fovYDeg: Float = SceneStyle.FOV_Y_DEG,
+        hill: HillModel = HillModel.FLAT,
     ): SceneFrame {
         val boxes = ArrayList<BoxItem>(256)
         val local = course.gates.map { projection.toLocal(it.point) }
@@ -63,7 +64,8 @@ object GeoSceneBuilder {
             addMarker(boxes, v, 0.4f, floatArrayOf(0.21f, 0.88f, 0.63f), floatArrayOf(0.21f, 0.88f, 0.63f))
             overlay.viewerAccuracyM?.let { addRing(boxes, v, it) }
         }
-        return SceneFrame(camera, boxes, fogStart = fogEnd * 0.55f, fogEnd = fogEnd, far = fogEnd * 1.3f, fovYDeg = fovYDeg)
+        val placed = if (hill.source == HillSource.NONE) boxes else boxes.map { onHill(it, hill) }
+        return SceneFrame(camera, placed, fogStart = fogEnd * 0.55f, fogEnd = fogEnd, far = fogEnd * 1.3f, fovYDeg = fovYDeg)
     }
 
     /** Two poles plus a panel. [dirRad] is the course direction (clockwise from north). */
@@ -91,7 +93,8 @@ object GeoSceneBuilder {
         val c = SceneStyle.SNOW_MARK
         var x = minE
         while (x <= maxE) {
-            out += BoxItem(x.toFloat(), 0f, (-(minN + maxN) / 2).toFloat(), 0.05f, 0.01f, (maxN - minN).toFloat(), c[0], c[1], c[2], 0.22f)
+            out += BoxItem(x.toFloat(), 0f, (-(minN + maxN) / 2).toFloat(), (maxN - minN).toFloat(), 0.01f, 0.05f, c[0], c[1], c[2], 0.22f,
+                yawRad = (PI / 2).toFloat())
             x += step
         }
         var n = minN
@@ -99,6 +102,21 @@ object GeoSceneBuilder {
             out += BoxItem(((minE + maxE) / 2).toFloat(), 0f, (-n).toFloat(), (maxE - minE).toFloat(), 0.01f, 0.05f, c[0], c[1], c[2], 0.22f)
             n += step
         }
+    }
+
+    /**
+     * Places a box built for flat ground onto the hill plane: everything is raised to the hill
+     * height at its centre, and flat ground lines (grid, track, rings) are also tilted along
+     * their length so they lie on the slope. Poles stay vertical.
+     */
+    private fun onHill(b: BoxItem, hill: HillModel): BoxItem {
+        val h = hill.heightAt(Enu(b.cx.toDouble(), -b.cz.toDouble())).toFloat()
+        val ground = b.sy <= 0.1f && b.cy - b.sy / 2 <= 0.05f
+        if (!ground) return b.copy(cy = b.cy + h)
+        val along = hill.gradEast * cos(b.yawRad.toDouble()) + hill.gradNorth * sin(b.yawRad.toDouble())
+        val tilt = kotlin.math.atan(along).toFloat()
+        // A tilted line is longer than its map length: stretch it so its ends stay on the grid.
+        return b.copy(cy = b.cy + h, tiltRad = tilt, sx = (b.sx / cos(tilt.toDouble())).toFloat())
     }
 
     /** Small yellow arrow on the ground pointing true north, 6 m west of [at]. */

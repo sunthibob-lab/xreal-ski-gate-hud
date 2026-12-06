@@ -15,6 +15,8 @@ data class BoxItem(
     val intensity: Float,
     /** Rotation about the vertical axis (radians, counter-clockwise seen from above). */
     val yawRad: Float = 0f,
+    /** Tilt of the box's local +X axis upward (radians), applied before [yawRad]: lays a line on a slope. */
+    val tiltRad: Float = 0f,
 )
 
 /** Camera pose and lens for one frame. */

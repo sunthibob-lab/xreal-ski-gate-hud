@@ -22,7 +22,7 @@ data class RunStats(
     val lowConfidence: Boolean get() = pointCount == 0 || usablePercent < 70.0
 
     companion object {
-        const val ALT_HYSTERESIS_M = 5.0
+        const val ALT_HYSTERESIS_M = DescentAccumulator.HYSTERESIS_M
 
         fun of(run: RecordedRun): RunStats {
             val pts = run.points
@@ -44,15 +44,7 @@ data class RunStats(
             val usable = pts.filter { it.fix.isUsable() }
             val accs = pts.mapNotNull { it.fix.accuracyM }.sorted()
             val alts = usable.mapNotNull { it.fix.altitudeM }
-            var descent: Double? = null
-            if (alts.size >= 2) {
-                var ref = alts.first(); var total = 0.0
-                for (a in alts) {
-                    if (a < ref - ALT_HYSTERESIS_M) { total += ref - a; ref = a }
-                    else if (a > ref + ALT_HYSTERESIS_M) ref = a
-                }
-                descent = total
-            }
+            val descent = DescentAccumulator(ALT_HYSTERESIS_M).apply { alts.forEach { add(it) } }.totalM
             val dist = acc.distanceM
             return RunStats(
                 durationSeconds = duration,
