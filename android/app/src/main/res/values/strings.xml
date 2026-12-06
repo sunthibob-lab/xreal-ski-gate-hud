@@ -47,10 +47,10 @@
     <string name="dash_max">MAX</string>
     <string name="dash_course">COURSE</string>
     <string name="dash_no_course">none selected</string>
-    <string name="dash_start">START REC</string>
-    <string name="dash_pause">PAUSE</string>
-    <string name="dash_resume">RESUME</string>
-    <string name="dash_stop">STOP &amp; SAVE</string>
+    <string name="dash_start">Start run</string>
+    <string name="dash_pause">Pause</string>
+    <string name="dash_resume">Resume</string>
+    <string name="dash_stop">Stop &amp; save</string>
     <string name="dash_courses">COURSES</string>
     <string name="dash_view">3D VIEW</string>
     <string name="dash_runs">RUNS</string>
@@ -85,4 +85,8 @@ Stop to view the course.</string>
     <string name="cam_exit_glasses">EXIT GLASSES VIEW</string>
     <string name="cam_tap_snow">Tap on the snow below the horizon line (within 250 m).</string>
     <string name="cam_no_gates">No gates yet: tap the camera picture.</string>
+
+    <!-- v3 redesign -->
+    <string name="v3_footer">Records with the screen off · don\'t look at the display while skiing · gates are virtual, not for navigation</string>
+    <string name="editor_disclaimer">Virtual gates on a simple hill model (a flat plane, no terrain data). Positions are GPS coordinates, accurate to a few metres. Plan while standing still.</string>
 </resources>

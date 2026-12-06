@@ -148,8 +148,8 @@ object LocationHub {
     fun startRecording() { recorder.start(SystemClock.elapsedRealtimeNanos(), System.currentTimeMillis()); notifyListeners() }
     fun pauseRecording() { recorder.pause(SystemClock.elapsedRealtimeNanos()); notifyListeners() }
     fun resumeRecording() { recorder.resume(SystemClock.elapsedRealtimeNanos()); notifyListeners() }
-    fun stopRecording(name: String, courseName: String?): RecordedRun {
-        val run = recorder.stop(SystemClock.elapsedRealtimeNanos(), name, courseName)
+    fun stopRecording(name: String, courseName: String?, hill: String? = null): RecordedRun {
+        val run = recorder.stop(SystemClock.elapsedRealtimeNanos(), name, courseName, hill)
         notifyListeners()
         return run
     }

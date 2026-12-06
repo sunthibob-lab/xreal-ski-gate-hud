@@ -92,9 +92,11 @@ class V2SmokeTest {
 
     @Test fun homeShowsDeviceCheckAndModes() {
         val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
-        val report = a.text(R.id.deviceCheck)
+        val report = a.deviceReport()
         assertTrue(report, report.contains("GNSS receiver") && report.contains("6DoF / spatial anchors   NO"))
-        a.findViewById<Button>(R.id.btnDashboard).performClick()
+        a.findViewById<Button>(R.id.btnCourseSetup).performClick()
+        assertEquals(CourseSetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+        a.findViewById<View>(R.id.navLive).performClick()
         assertEquals(DashboardActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
     }
 

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="navHome" type="id" />
+    <item name="navCourse" type="id" />
+    <item name="navLive" type="id" />
+    <item name="navHistory" type="id" />
+    <item name="btnQuickStart" type="id" />
+    <item name="btnCourseSetup" type="id" />
+    <item name="btnDeviceCheck" type="id" />
+    <item name="homeHill" type="id" />
+    <item name="homeGps" type="id" />
+    <item name="homeLocation" type="id" />
+    <item name="homeCourse" type="id" />
+    <item name="homeRuns" type="id" />
+    <item name="dashAvg" type="id" />
+    <item name="dashElevation" type="id" />
+    <item name="dashDescent" type="id" />
+    <item name="dashProgress" type="id" />
+    <item name="btnGlassesHud" type="id" />
+    <item name="btnCamera" type="id" />
+    <item name="btnCourseView" type="id" />
+    <item name="btnSimulation" type="id" />
+    <item name="dashSpeed" type="id" />
+    <item name="dashSpeedSource" type="id" />
+    <item name="dashTime" type="id" />
+    <item name="dashMax" type="id" />
+    <item name="dashDistance" type="id" />
+    <item name="dashGps" type="id" />
+    <item name="dashRec" type="id" />
+    <item name="dashGpsMessage" type="id" />
+    <item name="dashCourse" type="id" />
+    <item name="btnRec" type="id" />
+    <item name="btnStop" type="id" />
+</resources>

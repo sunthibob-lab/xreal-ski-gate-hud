@@ -54,4 +54,20 @@ object Storage {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_COURSE, file?.name).apply()
 
     fun selectedCourse(ctx: Context): GeoCourse? = selectedCourseFile(ctx)?.let { loadCourse(it) }
+
+    private const val KEY_HILL = "hill_name"
+
+    /** Ski hill name typed by the user (the app has no map database to look it up). */
+    fun hillName(ctx: Context): String? =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_HILL, null)?.takeIf { it.isNotBlank() }
+
+    fun setHillName(ctx: Context, name: String?) =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_HILL, name?.trim()?.takeIf { it.isNotEmpty() }).apply()
+
+    fun runCount(ctx: Context): Int = runsDir(ctx).list { _, n -> n.endsWith(".gpx") }?.size ?: 0
+
+    /** Start time of the newest run, from its file name (no parsing of GPX). */
+    fun lastRunTimeMs(ctx: Context): Long? = listRuns(ctx).firstOrNull()?.name?.take(15)?.let {
+        runCatching { SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).parse(it)?.time }.getOrNull()
+    }
 }

@@ -1,64 +1,297 @@
 package com.skigatehud.app
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import com.skigatehud.app.gps.Storage
+import com.skigatehud.app.ui.ProgressChartView
+import com.skigatehud.app.ui.SectionActivity
+import com.skigatehud.app.ui.Style
 import com.skigatehud.core.HudFormat
 import com.skigatehud.core.geo.DemoData
 import com.skigatehud.core.geo.Gpx
+import com.skigatehud.core.gps.PersonalBests
+import com.skigatehud.core.gps.RunDelta
 import com.skigatehud.core.gps.RunStats
+import com.skigatehud.core.gps.RunSummary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.abs
 
-/** Recorded and imported runs. Tap one for statistics, map and 3D replay. */
-class RunsActivity : Activity() {
+/**
+ * Run History: every saved run as a card (date, hill, duration, max/avg speed, distance,
+ * descent), personal bests, a progress chart, and a side-by-side comparison of two runs.
+ * All numbers come from the recorded GPS points. Runs with poor GPS are labelled and left out
+ * of bests and charts; simulated demo runs are labelled and left out too.
+ */
+class RunsActivity : SectionActivity() {
+    override val section = Section.HISTORY
+
     private lateinit var list: LinearLayout
+    private lateinit var panel: LinearLayout
+    private lateinit var countText: TextView
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Loaded runs, newest first (id = file path). */
+    var summaries: List<RunSummary> = emptyList()
+        private set
+    private var unreadable = 0
+    /** Runs picked for comparison (at most two, oldest pick first). */
+    val compare = ArrayList<String>()
+    private var metric = Metric.MAX
+    private var loading = false
+
+    enum class Metric(val label: String, val unit: String, val of: (RunStats) -> Double?) {
+        MAX("Max speed", "km/h", { it.maxSpeedKmh }),
+        AVG("Avg speed", "km/h", { it.avgSpeedKmh }),
+        DIST("Distance", "m", { it.distanceM.takeIf { d -> d > 0 } }),
+        DESC("Descent", "m", { it.totalDescentM }),
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = Ui.dp(this, 16)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.black)); setPadding(pad, pad, pad, pad)
-            addView(Ui.text(context, "RUNS", 22f, bold = true))
-            addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(Ui.row(context,
-                Ui.button(context, "IMPORT GPX") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_IMPORT) },
-                Ui.button(context, "CREATE DEMO RUN (SIMULATED)") { createDemo() },
-                Ui.button(context, "BACK") { finish() }))
+        val ctx = this
+        list = Style.vbox(this)
+        panel = Style.vbox(this)
+        countText = Style.text(this, "", 15f, Style.DIM, Style.MEDIUM)
+        val left = Style.vbox(this).apply {
+            addView(Style.hbox(ctx).apply {
+                addView(Style.title(ctx, "Run History"))
+                addView(countText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 12) })
+            })
+            addView(ScrollView(ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = Style.dp(ctx, 10) })
+            addView(Style.hbox(ctx).apply {
+                addView(Style.button(ctx, "Import GPX", null, Style.Kind.QUIET, 48) { importGpx() }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Style.button(ctx, "Create demo run (simulated)", null, Style.Kind.QUIET, 48) { createDemo() },
+                    LinearLayout.LayoutParams(0, -2, 1.6f).apply { marginStart = Style.dp(ctx, 8) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 8) })
+        }
+        val pad = Style.dp(this, 16)
+        setSectionContent(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(pad, pad, pad, pad)
+            addView(left, LinearLayout.LayoutParams(0, -1, 1.25f))
+            addView(ScrollView(ctx).apply { addView(panel) }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = Style.dp(ctx, 14) })
         })
     }
 
-    override fun onResume() { super.onResume(); Ui.hideSystemBars(this); refresh() }
+    override fun onResume() { super.onResume(); load() }
 
-    private fun refresh() {
+    override fun onDestroy() { io.shutdownNow(); super.onDestroy() }
+
+    /** Reads the GPX files off the main thread; shows a spinner meanwhile. */
+    fun load() {
+        if (loading) return
+        loading = true
         list.removeAllViews()
+        list.addView(Style.hbox(this).apply {
+            setPadding(0, Style.dp(context, 24), 0, 0); gravity = Gravity.CENTER
+            addView(ProgressBar(context), LinearLayout.LayoutParams(Style.dp(context, 32), Style.dp(context, 32)))
+            addView(Style.text(context, "Loading runs…", 16f, Style.DIM).apply { setPadding(Style.dp(context, 12), 0, 0, 0) })
+        })
         val files = Storage.listRuns(this)
-        if (files.isEmpty()) list.addView(Ui.text(this, getString(R.string.runs_empty), 15f, R.color.hud_dim))
-        val fmt = SimpleDateFormat("EEE d MMM yyyy HH:mm", Locale.getDefault())
-        for (f in files) {
-            val run = runCatching { Storage.load(f).run }.getOrNull() ?: continue
-            val s = RunStats.of(run)
-            val demo = run.name.startsWith(DemoData.PREFIX)
-            val line = String.format(Locale.US, "%s   %s · %s · max %s km/h%s%s", fmt.format(Date(run.startTimeMs)),
-                Ui.distance(s.distanceM), HudFormat.time(s.durationSeconds), s.maxSpeedKmh?.let { "%.0f".format(Locale.US, it) } ?: "--",
-                if (demo) " · SIMULATED" else "", if (s.lowConfidence && !demo) " · LOW GPS QUALITY" else "")
-            list.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundResource(R.drawable.card_bg)
-                setPadding(Ui.dp(context, 14), Ui.dp(context, 10), Ui.dp(context, 14), Ui.dp(context, 10))
-                addView(Ui.text(context, run.name, 16f, if (demo) R.color.warn else R.color.hud_text, bold = true))
-                addView(Ui.text(context, line, 13f, R.color.hud_dim, mono = true))
-                setOnClickListener { startActivity(Intent(context, RunDetailActivity::class.java).putExtra(RunDetailActivity.EXTRA_FILE, f.absolutePath)) }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(this@RunsActivity, 8) })
+        io.execute {
+            var bad = 0
+            val res = try {
+                files.mapNotNull { f ->
+                    val run = runCatching { Storage.load(f).run }.getOrNull()
+                    if (run == null) { bad++; null } else RunSummary.of(f.absolutePath, run)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w(com.skigatehud.app.gps.LocationHub.TAG, "history load failed", e)
+                main.post { if (!isDestroyed) showLoadError(e) }
+                return@execute
+            }
+            main.post {
+                if (isDestroyed) return@post
+                loading = false
+                summaries = res; unreadable = bad
+                compare.retainAll(res.map { it.id }.toSet())
+                renderList(); renderPanel()
+            }
         }
+    }
+
+    private fun showLoadError(e: Exception) {
+        loading = false
+        list.removeAllViews()
+        list.addView(Style.text(this, "Could not load your runs: ${e.message ?: e.javaClass.simpleName}", 16f, Style.RED))
+        list.addView(Style.button(this, "Try again", null, Style.Kind.SECONDARY, 48) { load() })
+    }
+
+    private fun isDemo(r: RunSummary) = r.name.startsWith(DemoData.PREFIX)
+    /** Runs that count for bests and progress: real recordings only. */
+    private fun real() = summaries.filter { !isDemo(it) }
+
+    private fun renderList() {
+        list.removeAllViews()
+        val n = summaries.size
+        countText.text = if (n == 1) "1 run" else "$n runs"
+        if (unreadable > 0) list.addView(Style.text(this, "$unreadable file(s) could not be read and are not shown.", 14f, Style.RED))
+        if (summaries.isEmpty()) {
+            list.addView(Style.card(this, 18).apply {
+                addView(Style.text(context, "No runs yet", 20f, Style.TEXT, Style.CONDENSED))
+                addView(Style.text(context, "Start one with Quick Start on Home or Start run on Live Run. You can also import a GPX file.", 15f, Style.DIM).apply {
+                    setPadding(0, Style.dp(context, 6), 0, 0)
+                })
+            })
+            return
+        }
+        val dateFmt = SimpleDateFormat("EEE d MMM yyyy · HH:mm", Locale.getDefault())
+        for (r in summaries) {
+            val s = r.stats
+            val picked = r.id in compare
+            val card = Style.card(this, 12).apply {
+                background = Style.rounded(Style.SURFACE, 16f, context, if (picked) Style.GREEN else Style.STROKE, if (picked) 2f else 1f)
+                isClickable = true
+                setOnClickListener { startActivity(Intent(context, RunDetailActivity::class.java).putExtra(RunDetailActivity.EXTRA_FILE, r.id)) }
+            }
+            val head = Style.hbox(this).apply {
+                addView(Style.text(context, dateFmt.format(Date(r.startTimeMs)), 17f, Style.TEXT, Style.CONDENSED))
+                val where = listOfNotNull(r.hill, r.courseName?.let { "course $it" }).joinToString(" · ")
+                addView(Style.text(context, where, 14f, Style.DIM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(Style.dp(context, 10), 0, 0, 0) },
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                if (isDemo(r)) addView(badge("SIMULATED", Style.YELLOW))
+                else if (s.lowConfidence) addView(badge("LOW GPS", Style.RED))
+                addView(Style.text(context, if (picked) "✓ Compare" else "Compare", 14f, if (picked) Style.GREEN else Style.DIM, Style.CONDENSED).apply {
+                    val p = Style.dp(context, 10); setPadding(p, p / 2, p, p / 2)
+                    background = Style.rounded(Style.SURFACE2, 12f, context, if (picked) Style.GREEN else Style.STROKE)
+                    contentDescription = "Compare ${dateFmt.format(Date(r.startTimeMs))}"
+                    setOnClickListener { toggleCompare(r.id) }
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = Style.dp(context, 8) })
+            }
+            card.addView(head)
+            card.addView(Style.hbox(this).apply {
+                setPadding(0, Style.dp(context, 8), 0, 0)
+                stat(this, "Duration", HudFormat.time(s.durationSeconds))
+                stat(this, "Max", s.maxSpeedKmh?.let { fmt0(it) + " km/h" } ?: "--")
+                stat(this, "Avg", s.avgSpeedKmh?.let { fmt0(it) + " km/h" } ?: "--")
+                stat(this, "Distance", Ui.distance(s.distanceM))
+                stat(this, "Descent ≈", s.totalDescentM?.let { fmt0(it) + " m" } ?: "--")
+            })
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Style.dp(this@RunsActivity, 8) })
+        }
+    }
+
+    private fun badge(t: String, c: Int) = Style.text(this, t, 12f, c, Style.CONDENSED).apply {
+        val p = Style.dp(context, 6); setPadding(p, p / 2, p, p / 2)
+        background = Style.rounded(Style.SURFACE2, 8f, context, c)
+    }
+
+    private fun stat(row: LinearLayout, cap: String, v: String) {
+        row.addView(Style.vbox(this).apply {
+            addView(Style.caption(context, cap))
+            addView(Style.text(context, v, 17f, if (v == "--") Style.FAINT else Style.TEXT, Style.CONDENSED).apply { setPadding(0, Style.dp(context, 3), 0, 0) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
+    private fun fmt0(v: Double) = String.format(Locale.US, "%.0f", v)
+
+    /** Adds or removes a run from the comparison (a third pick replaces the oldest). */
+    fun toggleCompare(id: String) {
+        if (!compare.remove(id)) { compare += id; while (compare.size > 2) compare.removeAt(0) }
+        renderList(); renderPanel()
+    }
+
+    private fun renderPanel() {
+        panel.removeAllViews()
+        val pair = compare.mapNotNull { id -> summaries.find { it.id == id } }
+        if (pair.size == 2) renderCompare(pair.sortedBy { it.startTimeMs }) else renderBests(pair.size == 1)
+    }
+
+    private fun heading(title: String, sub: String? = null) {
+        panel.addView(Style.caption(this, title), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, if (panel.childCount == 0) 4 else 16) })
+        sub?.let { panel.addView(Style.text(this, it, 13f, Style.DIM).apply { setPadding(0, Style.dp(context, 4), 0, 0) }) }
+    }
+
+    private fun renderBests(onePicked: Boolean) {
+        val real = real()
+        val pb = PersonalBests.of(real)
+        heading("Personal bests", if (pb.excluded > 0) "${pb.excluded} run(s) with poor GPS left out" else "From your recorded runs (demo runs left out)")
+        fun best(cap: String, r: RunSummary?, v: (RunStats) -> Double?, unit: String) = Style.card(this, 10).apply {
+            addView(Style.caption(context, cap))
+            addView(Style.text(context, r?.let { v(it.stats) }?.let { "${fmt0(it)} $unit" } ?: "--", 24f, if (r == null) Style.FAINT else Style.GREEN, Style.CONDENSED).apply {
+                setPadding(0, Style.dp(context, 4), 0, Style.dp(context, 2))
+            })
+            addView(Style.text(context, r?.let { SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(it.startTimeMs)) } ?: "No data", 12f, Style.DIM))
+        }
+        fun row(a: View, b: View) = Style.hbox(this).apply {
+            addView(a, LinearLayout.LayoutParams(0, -2, 1f)); addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(context, 8) })
+        }
+        panel.addView(row(best("Top speed", pb.maxSpeed, { it.maxSpeedKmh }, "km/h"), best("Best average", pb.avgSpeed, { it.avgSpeedKmh }, "km/h")),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+        panel.addView(row(best("Longest run", pb.distance, { it.distanceM }, "m"), best("Most descent ≈", pb.descent, { it.totalDescentM }, "m")),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+
+        heading("Progress")
+        panel.addView(Style.hbox(this).apply {
+            for (m in Metric.values()) {
+                addView(Style.text(context, m.label, 13f, if (m == metric) Style.BG else Style.DIM, Style.CONDENSED).apply {
+                    val p = Style.dp(context, 10); setPadding(p, p / 2, p, p / 2)
+                    background = Style.rounded(if (m == metric) Style.GREEN else Style.SURFACE2, 12f, context)
+                    setOnClickListener { metric = m; renderPanel() }
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = Style.dp(context, 6) })
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+        val chart = ProgressChartView(this).apply {
+            points = PersonalBests.series(real, metric.of)
+            format = { v -> fmt0(v) }
+            emptyText = "Record runs to see your progress"
+        }
+        panel.addView(chart, LinearLayout.LayoutParams(-1, Style.dp(this, 140)).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+        panel.addView(Style.text(this, "${metric.label} (${metric.unit}) per run, oldest → newest. Green = best.", 12f, Style.DIM))
+        panel.addView(Style.text(this, if (onePicked) "Pick one more run to compare." else "Tap “Compare” on two runs to see them side by side.", 14f, Style.YELLOW).apply {
+            setPadding(0, Style.dp(context, 12), 0, 0)
+        })
+    }
+
+    private fun renderCompare(p: List<RunSummary>) {
+        val (a, b) = p
+        val d = RunDelta.of(a.stats, b.stats)
+        val f = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+        heading("Compare", "Older run (A) → newer run (B). Change = B − A.")
+        val table = Style.card(this, 12)
+        fun line(cap: String, va: String, vb: String, delta: String, good: Boolean?) = Style.hbox(this).apply {
+            setPadding(0, Style.dp(context, 6), 0, Style.dp(context, 6))
+            addView(Style.text(context, cap, 14f, Style.DIM, Style.MEDIUM), LinearLayout.LayoutParams(0, -2, 1.2f))
+            addView(Style.text(context, va, 16f, Style.TEXT, Style.CONDENSED), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Style.text(context, vb, 16f, Style.TEXT, Style.CONDENSED), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Style.text(context, delta, 16f, when (good) { true -> Style.GREEN; false -> Style.RED; null -> Style.DIM }, Style.CONDENSED).apply { gravity = Gravity.END },
+                LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        fun sign(v: Double, digits: Int = 0) = (if (v > 0) "+" else if (v < 0) "−" else "±") + String.format(Locale.US, "%.${digits}f", abs(v))
+        table.addView(line("", "A · " + f.format(Date(a.startTimeMs)), "B · " + f.format(Date(b.startTimeMs)), "Change", null))
+        table.addView(line("Duration", HudFormat.time(a.stats.durationSeconds), HudFormat.time(b.stats.durationSeconds), sign(d.durationS, 1) + " s", null))
+        fun opt(v: Double?, u: String) = v?.let { "${fmt0(it)} $u" } ?: "--"
+        table.addView(line("Max speed", opt(a.stats.maxSpeedKmh, "km/h"), opt(b.stats.maxSpeedKmh, "km/h"),
+            d.maxSpeedKmh?.let { sign(it) + " km/h" } ?: "--", d.maxSpeedKmh?.let { if (abs(it) < 0.5) null else it > 0 }))
+        table.addView(line("Avg speed", opt(a.stats.avgSpeedKmh, "km/h"), opt(b.stats.avgSpeedKmh, "km/h"),
+            d.avgSpeedKmh?.let { sign(it) + " km/h" } ?: "--", d.avgSpeedKmh?.let { if (abs(it) < 0.5) null else it > 0 }))
+        table.addView(line("Distance", Ui.distance(a.stats.distanceM), Ui.distance(b.stats.distanceM), sign(d.distanceM) + " m", null))
+        table.addView(line("Descent ≈", opt(a.stats.totalDescentM, "m"), opt(b.stats.totalDescentM, "m"), d.descentM?.let { sign(it) + " m" } ?: "--", null))
+        panel.addView(table, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+        val notes = buildList {
+            if (d.lowConfidence) add("One of these runs has poor GPS: the comparison is not reliable.")
+            if (p.any { isDemo(it) }) add("Includes a simulated demo run.")
+            if (a.courseName != b.courseName) add("Different courses: times are not directly comparable.")
+            add("Speeds are from GPS (±); descent is from GPS altitude (estimate).")
+        }
+        notes.forEachIndexed { i, n ->
+            panel.addView(Style.text(this, n, 13f, if (i < notes.size - 1) Style.YELLOW else Style.DIM).apply { setPadding(0, Style.dp(context, 8), 0, 0) })
+        }
+        panel.addView(Style.button(this, "Clear comparison", null, Style.Kind.QUIET, 48) { compare.clear(); renderList(); renderPanel() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 12) })
     }
 
     private fun createDemo() {
@@ -66,8 +299,11 @@ class RunsActivity : Activity() {
             Storage.selectCourse(this, Storage.saveCourse(this, it))
         }
         Storage.saveRun(this, DemoData.run(course, System.currentTimeMillis()), course)
-        refresh()
+        load()
     }
+
+    private fun importGpx() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_IMPORT)
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -78,11 +314,13 @@ class RunsActivity : Activity() {
             val content = contentResolver.openInputStream(uri)!!.use { Gpx.read(it, "Imported run") }
             val run = content.run ?: run { Toast.makeText(this, "No track in that GPX file.", Toast.LENGTH_LONG).show(); return }
             Storage.saveRun(this, run, content.course)
-            refresh()
+            load()
         } catch (e: Exception) {
             Toast.makeText(this, "GPX error: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
-    companion object { private const val REQ_IMPORT = 21 }
+    companion object {
+        private const val REQ_IMPORT = 21
+    }
 }

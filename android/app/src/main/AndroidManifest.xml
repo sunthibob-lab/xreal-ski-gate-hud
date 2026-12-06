@@ -46,6 +46,12 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".CourseSetupActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|smallestScreenSize|density"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustPan" />
+        <activity
             android:name=".DashboardActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
