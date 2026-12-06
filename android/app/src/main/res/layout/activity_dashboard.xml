@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/black" android:orientation="vertical"
+    android:paddingStart="28dp" android:paddingEnd="28dp" android:paddingTop="16dp" android:paddingBottom="12dp">
+
+    <!-- Top row: time | speed | distance -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dash_time" style="@style/DashLabel" />
+            <TextView android:id="@+id/dashTime" android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/DashValue" android:text="0:00.0" />
+            <TextView android:id="@+id/dashMax" android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/DashLabel" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1.2" android:layout_height="wrap_content"
+            android:orientation="vertical" android:gravity="center_horizontal">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="bottom">
+                <TextView android:id="@+id/dashSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="--" android:textColor="@color/hud_text" android:textSize="84sp" android:textStyle="bold"
+                    android:fontFamily="sans-serif-condensed" android:includeFontPadding="false" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dash_speed_unit"
+                    android:textColor="@color/hud_text" android:textSize="22sp" android:textStyle="bold" android:layout_marginStart="8dp" android:layout_marginBottom="14dp" />
+            </LinearLayout>
+            <TextView android:id="@+id/dashSpeedSource" android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/DashLabel" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/dash_distance" style="@style/DashLabel" />
+            <TextView android:id="@+id/dashDistance" android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/DashValue" android:text="0 m" />
+            <TextView android:id="@+id/dashPoints" android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/DashLabel" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Status pills -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
+        android:gravity="center" android:layout_marginTop="10dp">
+        <TextView android:id="@+id/dashGps" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:background="@drawable/pill_fill" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="5dp" android:paddingBottom="5dp"
+            android:textSize="17sp" android:textStyle="bold" android:letterSpacing="0.1" android:textColor="@color/hud_dim" android:text="GPS" />
+        <TextView android:id="@+id/dashRec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp"
+            android:background="@drawable/pill_fill" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="5dp" android:paddingBottom="5dp"
+            android:textSize="17sp" android:textStyle="bold" android:letterSpacing="0.1" android:textColor="@color/hud_dim" android:text="@string/rec_idle" />
+    </LinearLayout>
+    <TextView android:id="@+id/dashGpsDetail" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:fontFamily="monospace" android:textColor="@color/hud_dim" android:textSize="14sp" android:layout_marginTop="6dp" />
+    <TextView android:id="@+id/dashGpsMessage" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:textColor="@color/hud_dim" android:textSize="14sp" android:layout_marginTop="2dp" />
+    <TextView android:id="@+id/dashCourse" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" style="@style/DashLabel" android:textColor="@color/hud_text" android:layout_marginTop="6dp" />
+
+    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/v2_banner"
+        android:textColor="@color/warn" android:gravity="center" android:textSize="12sp" android:textStyle="bold"
+        android:letterSpacing="0.08" android:layout_marginBottom="8dp" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/btnRec" style="@style/SmallButton" android:layout_weight="1.4" android:text="@string/dash_start" />
+        <Button android:id="@+id/btnStop" style="@style/SmallButton" android:layout_weight="1.4" android:text="@string/dash_stop" />
+        <Button android:id="@+id/btnDashCourses" style="@style/SmallButton" android:text="@string/dash_courses" />
+        <Button android:id="@+id/btnDashView" style="@style/SmallButton" android:text="@string/dash_view" />
+        <Button android:id="@+id/btnDashRuns" style="@style/SmallButton" android:text="@string/dash_runs" />
+    </LinearLayout>
+</LinearLayout>

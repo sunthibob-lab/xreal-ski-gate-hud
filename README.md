@@ -1,4 +1,146 @@
-# XREAL Virtual Ski Gate HUD — v1.1 (interactive prototype)
+# XREAL Ski HUD — Version 2 (real GPS tracking + geo-referenced 3D course)
+
+> ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
+> display while skiing. The gate course is **virtual**: the app never guides you through real
+> gates and must not be used for navigation or obstacle avoidance. GPS is accurate only to
+> several metres. Use the 3D course view and the glasses **only while standing still or after
+> the run**; the course view hides itself when GPS shows you moving.
+
+Version 2 adds two connected systems to the V1 app, which is still included.
+
+* **System A, real ski tracking:** live GPS speed (km/h), distance, elapsed time, a GPS
+  accuracy indicator, run recording (works with the screen off), post-run statistics, and the
+  route on an OpenStreetMap map.
+* **System B, AR visualisation:** red/blue slalom gates placed by **geographic coordinates**,
+  real-time 3D course (OpenGL ES 3.0), overview / stationary look-around / post-run 3D replay,
+  orientation tracking where the hardware allows it.
+
+**Read first:** [`docs/COMPATIBILITY_V2.md`](docs/COMPATIBILITY_V2.md) is the technical
+compatibility report written before the V2 changes. It has the sources and the reasoning.
+
+## What works on XREAL Air 2 + Beam Pro, and what needs an upgrade
+
+| Feature | Air 2 + Beam Pro today | Notes / upgrade path |
+|---|---|---|
+| GPS location, speed, distance, recording | ⚠️ **Only if the Beam Pro has a GNSS receiver.** Public specs list none for the Wi-Fi model. The app checks at runtime (**Device check** on the home screen) | Record on **any Android 10+ phone with GPS** (same APK), or pair a **Bluetooth GNSS receiver** (its fixes are accepted and labelled EXTERNAL). Then copy the GPX run to the Beam Pro to review it |
+| Elapsed time, accuracy indicator | ✅ | Shows *NO GNSS* when there is no receiver |
+| Post-run statistics, route map, 3D replay | ✅ for any recorded or imported GPX run | The map needs internet for OpenStreetMap tiles; the route draws anyway |
+| Real-time 3D red/blue gates, course editor, geo positioning, 3D course | ✅ | The native app draws on the Beam Pro screen, which it shows in the glasses |
+| Head orientation tracking | ⚠️ **3DoF (rotation) only**, through the **Unity/XREAL build** (Air 2 IMU). The native app uses the **Beam Pro's own** rotation sensor | No 6DoF on Air 2. Needs **Air 2 Ultra**, or XREAL One + Eye |
+| Spatial anchors / gates pinned to the real slope | ❌ **Not possible.** The Air 2 has no cameras, and the Beam Pro cameras are not exposed for tracking by any XREAL API | Needs Air 2 Ultra (or One + Eye). The closest supported option is GPS geo-referencing in a model view, plus one-time compass north alignment (Unity) |
+
+## Install
+
+`dist/SkiGateHud-v2.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+a GPS phone.
+
+```bash
+adb install -r dist/SkiGateHud-v2.0.0-release.apk
+```
+
+The first launch shows a safety notice. Tap **ALLOW LOCATION**; on Android 13+ also allow
+notifications, which the recording service needs.
+
+## The screens
+
+![Home screen with device check (emulator)](docs/images/v2_home.png)
+
+These are screenshots of `SkiGateHud-v2.0.0-debug.apk` on an Android 11 emulator. GPS fixes
+were injected through the emulator console (10 m/s down a 170° bearing), so the numbers are
+not from a real slope.
+
+| Dashboard, recording (36 km/h Doppler, ±5 m) | Run statistics and route (tiles blank: no internet on the emulator) |
+|---|---|
+| ![](docs/images/v2_dashboard.png) | ![](docs/images/v2_run_detail.png) |
+| **3D course view, OVERVIEW** (DEMO course, 14 gates) | **LOOK AROUND** from the GPS position, turned by the device rotation sensor |
+| ![](docs/images/v2_course_view.png) | ![](docs/images/v2_look_around.png) |
+| **3D REPLAY** of the recorded run | JVM preview render of a replay with gates |
+| ![](docs/images/v2_replay_recorded.png) | ![](docs/images/v2_preview_replay.png) |
+
+| Screen | What it does |
+|---|---|
+| **LIVE GPS DASHBOARD** | Big live **GPS speed** (km/h). Shows Doppler speed from the receiver, or position-derived speed when Doppler is missing. **Never simulated**: "--" plus the reason when there is no usable fix. Also **ELAPSED** time (monotonic clock, pauses excluded), **DISTANCE** (jitter-filtered), **MAX**, the **GPS pill** (GOOD ≤5 m / FAIR ≤15 m / **INSUFFICIENT**, STALE, NO FIX, NO GNSS) with satellites used/visible, provider and fix age, the **current course**, and the **recording status** (NOT RECORDING / ● REC / PAUSED / SAVED). Buttons: **START REC / PAUSE / RESUME**, **STOP & SAVE** |
+| **GATE COURSES** | Create a course **from your position** (fall-line bearing from the device compass, gate count, spacing, zig-zag offset, gate width). **ADD GATE AT MY POSITION** stands you at each gate spot and averages 5 fixes of ±10 m or better. Also remove last gate, select, delete, a **labelled DEMO course** (sample coordinates), and **import/export GPX** (waypoints that open in any GPS tool) |
+| **3D COURSE VIEW** | Live OpenGL view of the selected course. **OVERVIEW**: drag to orbit, pinch to zoom. **LOOK AROUND**: stand still; the view turns with the device's rotation sensor (true north via magnetic declination), or by drag. **REPLAY**: a recorded run through the course with play/pause, 0.5–4× speed and a scrubber. **Hidden above 5 km/h** of live GPS speed |
+| **RUNS · MAP · REPLAY** | Saved runs (GPX), **IMPORT GPX** (runs from other apps or another phone), and **CREATE DEMO RUN (SIMULATED)**, which is clearly labelled. A run's page has statistics, the **OpenStreetMap route coloured by speed** with gates, start and end, **3D REPLAY**, **EXPORT GPX** and DELETE |
+| **INDOOR SIMULATION (V1)** | The original interactive slalom simulation (steering, cleared/missed gates), unchanged |
+
+**Post-run statistics:** duration, moving time, distance, max speed, average and average moving
+speed, descent and altitude range (GPS altitude, marked ±), GPS point count with the % usable,
+and median accuracy. A **LOW GPS QUALITY** warning appears when fewer than 70% of fixes were
+±15 m or better.
+
+## How to test each V2 feature
+
+Watch the state log while testing:
+
+```bash
+adb logcat -s SkiGateHud
+```
+
+Each dashboard line shows `rec=… time=… dist=… speed=… src=DOPPLER|POSITIONS gps=GOOD|FAIR|INSUFFICIENT acc=… points=…`.
+
+**Indoors, no GPS needed:**
+
+1. **Device check** (home screen): what this device has (GNSS, providers, rotation sensor,
+   displays) and what it can't do (6DoF, anchors).
+2. **GATE COURSES → DEMO COURSE**, then **VIEW IN 3D**. Red and blue gates alternate, face the
+   course direction, and stand on a 10 m grid with a yellow north arrow. Try OVERVIEW
+   (drag/pinch) and LOOK AROUND (turn the device, or drag with SENSOR: OFF).
+3. **RUNS → CREATE DEMO RUN (SIMULATED)**, then open it. Check the statistics (marked SIMULATED),
+   the map route coloured by speed, and **3D REPLAY** (play/pause, 1×/2×/4×/0.5×, scrubber).
+4. **GPX:** EXPORT a course or run, then IMPORT it back. It also opens in desktop GPX tools.
+
+**Outdoors, standing still (GNSS needed):**
+
+5. Open the **dashboard** with open sky. The pill goes NO FIX → FAIR/GOOD with ±m, the satellite
+   count rises, speed reads **0**, and distance doesn't creep while you stand still.
+6. Walk under a roof or next to a building. The pill turns **INSUFFICIENT**, speed reads **"--"**
+   and the message gives the reason.
+7. **GATE COURSES → NEW FROM MY POSITION** (point the device downhill: the bearing is filled in
+   from the compass). Or walk to each gate spot and use **ADD GATE AT MY POSITION**. Then
+   **LOOK AROUND** from where you stand: you are the green marker with your accuracy ring
+   (visible in OVERVIEW).
+
+**Recording a run (device in a pocket, screen off):**
+
+8. Dashboard → **START REC**, lock the screen and ski. The notification shows time and distance.
+   Afterwards: **STOP & SAVE**, then **RUNS**, then the run page for statistics, map and 3D replay.
+   **PAUSE** while you ride a lift: paused time and the lift ride are excluded.
+9. While moving, open **3D VIEW**: it is replaced by "Course view hidden while moving".
+
+**Glasses (Unity build, 3DoF head tracking):** export the course GPX and copy it to the Unity
+app's data folder as `course.gpx`. Open the **Geo Course Viewer** scene (menu
+*Ski Gates → 2b*), hold the Beam Pro pointing where you look and tap to align north. Head
+rotation from the Air 2 then looks around the course (§3).
+
+## V2 architecture
+
+```
+android/core (pure Kotlin, JVM-tested)
+  geo/Geo.kt           WGS84 haversine, bearing, destination; LocalProjection (east/north metres)
+  geo/GeoCourse.kt     geo gate course (alternating colours, gate facing), generator, PositionAverager
+  geo/Gpx.kt           GPX 1.1 read/write (runs = trk, courses = wpt), XXE-safe parser
+  geo/GeoScene.kt      course → SceneFrame (rotated boxes); orbit / look / chase cameras
+  geo/Replay.kt        run playback on its own timeline (pauses removed)
+  geo/DemoData.kt      clearly-labelled SIMULATED demo course and run
+  gps/GpsQuality.kt    GOOD / FAIR / INSUFFICIENT / STALE / NO FIX / NO GNSS
+  gps/Tracking.kt      SpeedEstimator (Doppler, else positions ≥2 s; never simulated), DistanceAccumulator (jitter filter)
+  gps/RunRecorder.kt   IDLE → RECORDING ⇄ PAUSED → STOPPED, monotonic time, segments
+  gps/RunStats.kt      post-run statistics
+android/app
+  gps/LocationHub.kt   framework LocationManager (no Play services), GNSS status, mock → EXTERNAL
+  gps/RecordingService foreground service (type location): records with the screen off
+  gps/Storage.kt       GPX files in app storage, selected course
+  HomeActivity, DashboardActivity, CoursesActivity, CourseViewActivity, RunsActivity, RunDetailActivity (osmdroid)
+  OrientationTracker   rotation-vector sensor → (east, north, up), magnetic declination → true north
+  GateRenderer         unchanged GLES 3.0 renderer, generalised to any SceneFrame (rotated boxes, free camera)
+unity/…/Core/GeoCourse.cs, Runtime/GeoCourseView.cs, Runtime/GeoViewerApp.cs   3DoF geo viewer for the glasses
+```
+
+---
+
+## Indoor simulation mode (V1, still included)
 
 > ⚠️ **Safety: simulation only.** This is an experimental prototype for **stationary, indoor use**
 > (seated or standing still). Do **not** use it while skiing, walking, cycling or driving.
@@ -62,7 +204,7 @@ inspected.
 | | A. Native Android app (`android/`) | B. Unity + XREAL SDK project (`unity/`) |
 |---|---|---|
 | Tech | Kotlin, OpenGL ES 3.0, plain Android SDK (no XREAL SDK) | Unity 2022.3 LTS, C#, XREAL SDK 3.1.0 |
-| Status | **Built here. APKs in `dist/`.** 33 JVM tests pass, lint has 0 errors, verified running on an Android emulator | C# **compile-checked here** against Unity reference assemblies; core tests pass. **You build the APK on Windows.** |
+| Status | **Built here. APKs in `dist/`.** 69 JVM tests pass (54 core + 15 app), lint has 0 errors, verified running on an Android emulator | C# **compile-checked here** against Unity reference assemblies; core tests pass. **You build the APK on Windows.** |
 | Head tracking | None: the course is fixed in the view | 3DoF via XREAL (`XRInputSubsystem` "XREAL Head Tracking"), course recentred to where you face |
 | Glasses output | Uses Android's **Presentation API** when the glasses appear as a secondary display; otherwise renders on the device screen (see §2.4) | Stereo rendering through the XREAL display subsystem |
 | Controls | Touch steering, on-screen buttons, keyboard, gamepad, BT remote | Beam Pro virtual-controller gestures and keyboard (no steering yet: follows the racing line) |
@@ -75,22 +217,22 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v1.1.0-debug.apk`: debuggable build
-* `SkiGateHud-v1.1.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v2.0.0-debug.apk`: debuggable build
+* `SkiGateHud-v2.0.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v1.1.0-release.apk
+adb install -r dist\SkiGateHud-v2.0.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).
 
 ### 2.2 Use (indoors, stationary)
 
-1. Launch **Ski Gate HUD**. Read the safety notice and confirm **"I understand: stationary use"**.
+1. In V2, open it from the home screen with **INDOOR SIMULATION (V1)**. Read the safety notice and confirm **"I understand: stationary use"**.
    The controls stay locked until you confirm.
 2. **START** begins the run. Speed ramps up to the target speed, the timer counts, and gates
    come towards you.
@@ -270,6 +412,28 @@ The course is fixed in the world on the yaw you faced when you started or reset,
 around while gates come from "downhill". The HUD is head-locked 2.5 m ahead, inside the central
 part of the Air 2's field of view.
 
+### 3.5 V2: Geo Course Viewer (glasses, 3DoF)
+
+The Unity build is the only way to use the **Air 2's own head tracking**, which is 3DoF
+(rotation only). The V2 scene shows a GPS course around you in the glasses.
+
+1. Menu **Ski Gates → 2b. Create Geo Course Viewer Scene (V2)**. It becomes the first scene in
+   Build Settings.
+2. **Player Settings → Active Input Handling = Both.** Unity's `Input.location` / `Input.compass`
+   are legacy-input APIs. With "Input System only" the viewer still runs, but without location
+   or compass.
+3. Build and install, then copy a course GPX exported by the Android app to the Unity app's
+   `Application.persistentDataPath` as `course.gpx`
+   (`/sdcard/Android/data/com.skigatehud.xreal/files/course.gpx`).
+4. Stand still. If the device has a usable GPS fix (±15 m) within 3 km of the course, you stand
+   at your GPS position. Otherwise you stand 20 m above gate 1.
+5. Hold the Beam Pro pointing where you look and **tap the touchpad** (or press Space) to align
+   north. This uses the Beam Pro compass (`Input.compass.trueHeading`) once: the course rotation
+   is head yaw minus compass heading.
+6. Head rotation from the Air 2 now looks around the course. Moving your head does **not** move
+   you through it: there is no 6DoF and no spatial anchor on this hardware. The course hides
+   above 5 km/h (GPS position change).
+
 ---
 
 ## 4. Architecture
@@ -311,6 +475,10 @@ part of the Air 2's field of view.
 
 | Check | Result |
 |---|---|
+| **V2 core tests** (geo maths, projection, course generator and alternation, gate facing, averager, GPX round trips incl. pauses and foreign GPX, XXE rejection, GPS quality grades, Doppler vs position speed, no speed from poor or network fixes, stationary jitter, walking without Doppler, recorder distance/time/max/pause, stats, low-confidence flag, replay, demo data, 3D scene and camera geometry) | ✅ 34 tests (54 core tests in total) |
+| **V2 Robolectric tests** (real activities + Android LocationManager): home device check, dashboard **NO FIX → GOOD → 36 km/h → INSUFFICIENT "--"**, START/PAUSE/STOP & SAVE writing a GPX whose stats match, recording service started, no-GNSS detection, demo course → 3D view modes, **course view hidden at 21.6 km/h**, demo run → statistics → 3D replay | ✅ 6/6 |
+| Unity V2 geo core (GPX from the Android app, projection vs haversine, DTD rejection, movement lock) | ✅ 4 tests (12 Unity core tests in total) |
+| **Real v2.0.0 APK on an Android 11 emulator**, with fixes injected through the emulator console | ✅ device check (GNSS YES, rotation vector YES). Dashboard: GPS GOOD ±5 m, START REC → 36.0 km/h `src=DOPPLER`, distance 220 m for 22 × 10 m steps (no distance added while standing), STOP & SAVE wrote a 47-point GPX. Runs list and run page: 220 m, max 36.0 km/h, descent 53 m (55 m fed), route drawn. 3D REPLAY. DEMO course → OVERVIEW and LOOK AROUND (`view mode LOOK`). Moving lock: `view lock=true` at 36 km/h, `lock=false` again once stopped. Found and fixed here: the emulator's GNSS HAL puts wall-clock time into `elapsedRealtimeNanos` (fix age showed −1.8e9 s), so the app now uses the delivery time when a fix's timestamp is in the future |
 | `android` Gradle build: debug + release APK | ✅ builds (AGP 8.13.2, Kotlin 2.1.21, compileSdk 35, minSdk 29) |
 | Android Lint | ✅ 0 errors (benign warnings: targetSdk 34 on purpose, fixed landscape) |
 | Core unit tests (course, run state machine, speed ramp, pause, finish, formatting, steering) | ✅ 20/20 |
@@ -318,7 +486,7 @@ part of the Air 2's field of view.
 | Core steering tests (clear/miss judging, smooth carving, piste edge, steering ignored while paused, a manually steered run clears ≥ 22/24, auto-steer clears all) | ✅ included above |
 | Robolectric smoke tests on the real activity and layouts (safety lock, start/pause/reset, speed, course switch, keyboard, touch steering, keyboard steering, auto-pause on background) | ✅ 8/8, plus layout screenshot |
 | **Real APK on an Android 11 emulator** (x86_64, 2160×1080, SwiftShader GLES 3) | ✅ launches, safety lock works, live GL render; checked through the state log: START, touch steering (`steer=1.00`, skier carved to the piste edge and missed the gates), PAUSE (time held at 17.0 s while speed eased to 0), RESUME (continued from 14.1 s), RESET (keyboard `R`), course switch to ADVANCED (24 gates, 45 km/h), SPEED −/+ (target 45 → 40), AUTO STEER (24/24 cleared, twice), finish |
-| Unity core EditMode tests, run with NUnit under .NET 8 at C# 9 | ✅ 8/8 (incl. touchpad tap/swipe recogniser) |
+| Unity core EditMode tests, run with NUnit under .NET 8 at C# 9 | ✅ 12/12 (incl. touchpad tap/swipe recogniser, V2 geo) |
 | Unity Runtime scripts compiled against Unity 2021.3 engine reference assemblies (both `UNITY_2022_2_OR_NEWER` variants) | ✅ 0 errors, 0 warnings |
 | Unity Editor tooling compiled against `UnityEditor.dll` reference assemblies | ✅ 0 errors, 0 warnings |
 | XREAL / Input System APIs used | ✅ checked against the SDK 3.1.0 C# source (`XREALController.TriggerButton/Primary2DAxis/ButtonId0`) and Input System 1.7.0 source (`InputSystem.GetDevice<T>()`, `Keyboard.current.*Key`, `ButtonControl.isPressed/wasPressedThisFrame`) |
@@ -339,6 +507,15 @@ dotnet build unity/ci/EditorCompileCheck
 
 **Not tested (needs your hardware or a licensed Unity editor):**
 
+* **Real GNSS outdoors.** On the emulator, fixes were injected through the emulator's location
+  console, so accuracy and Doppler behaviour of a real receiver on snow was not observed.
+  Whether your Beam Pro has a GNSS receiver at all: see the Device check screen.
+* Screen-off recording for a long run on a real device (battery, OEM background limits).
+* OpenStreetMap tiles. The emulator here has no internet route to the tile servers; the route
+  and markers render on a blank map.
+* The Unity geo viewer on hardware: compass alignment accuracy, and whether `Input.location`
+  works on the Beam Pro.
+
 * Running either APK on a real Beam Pro with Air 2 glasses (no hardware here; the native APK was
   run on an emulator only, with software GL).
 * Whether Beam Pro hands a non-SDK app a presentation display for the glasses (§2.4).
@@ -352,10 +529,18 @@ dotnet build unity/ci/EditorCompileCheck
   *XR Interaction Setup* prefab (from the *Interaction Basics* sample).
 * HUD text sizes in Unity (TextMesh scale is approximate); adjust `HudView` heights if needed.
 
-## 6. Known limitations (V1)
+## 6. Known limitations
 
-* Simulation only. No GPS, no sensors, no real gates or terrain, by design (§ Safety).
-* Native app: no head tracking. The view is fixed to the screen or glasses.
+* **V2 GPS:** positions are ±several metres; altitude statistics are rough. There is no gate
+  pass/miss detection from GPS, on purpose: GPS is too coarse for that and it would invite
+  looking at the display while skiing.
+* **V2 3D view:** gates stand on a flat reference plane (no terrain model). The native app's
+  look-around uses the phone/Beam Pro orientation, not the head. Use the Unity build for Air 2
+  head rotation.
+* **No spatial anchors / 6DoF** on Air 2 (hardware). See `docs/COMPATIBILITY_V2.md` for upgrades.
+* Map tiles come from the public OpenStreetMap servers, which is fine for light personal use.
+  Heavy use needs your own tile source (OSM tile usage policy).
+* V1 simulation: native app has no head tracking. The view is fixed to the screen or glasses.
 * Unity project: steering, clear/miss judging and auto-steer are only in the native app so far.
   The Unity version still follows the racing line (gate proportions were updated to match).
 * The course is generated from a fixed seed, so the same layout repeats for each level.
@@ -366,6 +551,7 @@ dotnet build unity/ci/EditorCompileCheck
 ```
 android/                 Native app (Gradle): core/ (pure Kotlin) + app/ (Android)
 dist/                    Prebuilt APKs (debug + release)
+docs/COMPATIBILITY_V2.md V2 hardware/SDK compatibility report (read first)
 docs/images/             Previews and screenshots
 unity/XrealSkiGates/     Unity project (Assets/SkiGates/{Core,Runtime,Editor,Tests}, Packages/manifest.json)
 unity/XREAL-SDK/         Put com.xreal.xr.tar.gz here (not committed)

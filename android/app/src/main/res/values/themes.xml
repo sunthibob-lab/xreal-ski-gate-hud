@@ -34,4 +34,25 @@
         <item name="android:letterSpacing">0.08</item>
         <item name="android:stateListAnimator">@null</item>
     </style>
+
+    <style name="DashLabel" parent="HudLabel">
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="DashValue">
+        <item name="android:textColor">@color/hud_text</item>
+        <item name="android:textSize">40sp</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Body">
+        <item name="android:textColor">@color/hud_text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <style name="SmallButton" parent="ControlButton">
+        <item name="android:layout_height">52dp</item>
+        <item name="android:textSize">14sp</item>
+    </style>
 </resources>

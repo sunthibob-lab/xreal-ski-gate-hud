@@ -19,9 +19,14 @@ class CourseGLView @JvmOverloads constructor(context: Context, attrs: AttributeS
         preserveEGLContextOnPause = true
     }
 
-    fun attach(holder: SnapshotHolder) {
+    fun attach(holder: SnapshotHolder) = attach(GateRenderer(holder))
+
+    /** Geo/course views: [source] builds a frame on the GL thread (must be thread-safe). */
+    fun attach(source: (Double) -> com.skigatehud.core.SceneFrame) = attach(GateRenderer(source))
+
+    private fun attach(r: GateRenderer) {
         if (renderer != null) return
-        renderer = GateRenderer(holder).also { setRenderer(it) }
+        renderer = r.also { setRenderer(it) }
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 

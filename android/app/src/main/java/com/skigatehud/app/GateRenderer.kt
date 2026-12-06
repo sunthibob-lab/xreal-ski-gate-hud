@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.skigatehud.core.Mat4
 import com.skigatehud.core.SceneBuilder
+import com.skigatehud.core.SceneFrame
 import com.skigatehud.core.SceneStyle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -14,11 +15,15 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 /**
- * Renders the course with OpenGL ES 3.0. The background is pure black, which
- * XREAL's optical see-through display shows as transparent, so only the gates
- * and markers appear to float in the world.
+ * Renders a [SceneFrame] with OpenGL ES 3.0 every display frame. The background
+ * is pure black, which XREAL's optical see-through display shows as
+ * transparent, so only the gates and markers appear to float in the world.
+ * [frameSource] is called on the GL thread and must be thread-safe.
  */
-class GateRenderer(private val holder: SnapshotHolder) : GLSurfaceView.Renderer {
+class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFrame) : GLSurfaceView.Renderer {
+
+    /** Simulation mode: frames come from the latest [RunSnapshot][com.skigatehud.core.RunSnapshot]. */
+    constructor(holder: SnapshotHolder) : this({ t -> SceneBuilder.build(holder.get(), t) })
 
     private var program = 0
     private var vao = 0
@@ -50,21 +55,21 @@ class GateRenderer(private val holder: SnapshotHolder) : GLSurfaceView.Renderer 
     override fun onSurfaceChanged(unused: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
         aspect = if (height > 0) width.toFloat() / height else 1f
-        Mat4.perspective(SceneStyle.FOV_Y_DEG, aspect, SceneStyle.NEAR, SceneStyle.FAR, proj)
     }
 
     override fun onDrawFrame(unused: GL10?) {
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val animTime = (SystemClock.elapsedRealtime() - startMs) / 1000.0
-        val frame = SceneBuilder.build(holder.get(), animTime)
+        val frame = frameSource(animTime)
         val c = frame.camera
-        Mat4.lookAt(c.eyeX, c.eyeY, c.eyeZ, c.targetX, c.targetY, c.targetZ, 0f, 1f, 0f, view)
+        Mat4.perspective(frame.fovYDeg, aspect, SceneStyle.NEAR, frame.far, proj)
+        Mat4.lookAt(c.eyeX, c.eyeY, c.eyeZ, c.targetX, c.targetY, c.targetZ, c.upX, c.upY, c.upZ, view)
         Mat4.multiply(proj, view, viewProj)
 
         GLES30.glUseProgram(program)
         GLES30.glBindVertexArray(vao)
         GLES30.glUniformMatrix4fv(uView, 1, false, view, 0)
-        GLES30.glUniform2f(uFog, SceneStyle.FOG_START, SceneStyle.FOG_END)
+        GLES30.glUniform2f(uFog, frame.fogStart, frame.fogEnd)
         for (b in frame.boxes) {
             Mat4.boxModel(b, model)
             Mat4.multiply(viewProj, model, mvp)
@@ -111,7 +116,7 @@ out float vDepth;
 void main() {
     vec4 viewPos = uView * (uModel * vec4(aPos, 1.0));
     vDepth = -viewPos.z;
-    vNormal = aNormal; // boxes are axis-aligned and only scaled
+    vNormal = mat3(uModel) * aNormal; // rotation + axis scale: direction stays correct after normalize
     gl_Position = uMVP * vec4(aPos, 1.0);
 }"""
 

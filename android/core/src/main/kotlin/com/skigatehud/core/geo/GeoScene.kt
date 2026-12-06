@@ -1,0 +1,198 @@
+package com.skigatehud.core.geo
+
+import com.skigatehud.core.BoxItem
+import com.skigatehud.core.CameraPose
+import com.skigatehud.core.SceneFrame
+import com.skigatehud.core.SceneStyle
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** A point of a track to draw, in local metres, with an optional speed for colouring. */
+data class TrackSample(val pos: Enu, val speedKmh: Double?)
+
+/** Optional extras drawn with a course. */
+data class GeoOverlay(
+    val track: List<TrackSample> = emptyList(),
+    /** Replay skier marker. */
+    val skier: Enu? = null,
+    /** The viewer's GPS position and its accuracy radius (stationary mode). */
+    val viewer: Enu? = null,
+    val viewerAccuracyM: Double? = null,
+    /** Index of a gate to highlight (course editor), or -1. */
+    val highlightGate: Int = -1,
+)
+
+/**
+ * Builds a renderer-agnostic [SceneFrame] for a geo course: gates at their
+ * projected positions, facing the course direction, on a flat reference
+ * plane (y = 0). GPS altitude is not used for gate height: it is too noisy.
+ */
+object GeoSceneBuilder {
+    const val EYE_HEIGHT = 1.7f
+
+    fun build(
+        course: GeoCourse, projection: LocalProjection, camera: CameraPose,
+        overlay: GeoOverlay = GeoOverlay(), animTimeSeconds: Double = 0.0,
+        fogEnd: Float = 400f, fovYDeg: Float = SceneStyle.FOV_Y_DEG,
+    ): SceneFrame {
+        val boxes = ArrayList<BoxItem>(256)
+        val local = course.gates.map { projection.toLocal(it.point) }
+        addGrid(boxes, local + overlay.track.map { it.pos } + listOfNotNull(overlay.viewer, overlay.skier))
+        addNorthArrow(boxes, local.firstOrNull() ?: overlay.viewer ?: Enu(0.0, 0.0))
+
+        val pulse = (0.85 + 0.15 * sin(animTimeSeconds * 2 * PI * 1.2)).toFloat()
+        course.gates.forEachIndexed { i, g ->
+            val e = local[i]
+            val dir = course.directionDeg(i) * PI / 180.0
+            val color = SceneStyle.colorOf(g.color)
+            val hi = i == overlay.highlightGate
+            addGate(boxes, e, dir, g.widthM, color, if (hi) pulse else 0.85f)
+            if (hi) boxes += BoxItem(LocalProjection.sceneX(e), SceneStyle.POLE_HEIGHT + 0.25f, LocalProjection.sceneZ(e),
+                g.widthM.toFloat() + 0.4f, 0.12f, 0.12f, 0.95f, 0.95f, 0.95f, 1f, yawRad = (-dir).toFloat())
+        }
+        addTrack(boxes, overlay.track)
+        overlay.skier?.let { addMarker(boxes, it, 1.8f, floatArrayOf(0.95f, 0.95f, 0.95f), floatArrayOf(1f, 0.82f, 0.1f)) }
+        overlay.viewer?.let { v ->
+            addMarker(boxes, v, 0.4f, floatArrayOf(0.21f, 0.88f, 0.63f), floatArrayOf(0.21f, 0.88f, 0.63f))
+            overlay.viewerAccuracyM?.let { addRing(boxes, v, it) }
+        }
+        return SceneFrame(camera, boxes, fogStart = fogEnd * 0.55f, fogEnd = fogEnd, far = fogEnd * 1.3f, fovYDeg = fovYDeg)
+    }
+
+    /** Two poles plus a panel. [dirRad] is the course direction (clockwise from north). */
+    private fun addGate(out: MutableList<BoxItem>, e: Enu, dirRad: Double, widthM: Double, color: FloatArray, intensity: Float) {
+        val rx = cos(dirRad); val rz = sin(dirRad) // scene-space "right" of the course direction
+        val half = widthM / 2
+        val cx = LocalProjection.sceneX(e); val cz = LocalProjection.sceneZ(e)
+        val t = SceneStyle.POLE_THICKNESS; val ph = SceneStyle.POLE_HEIGHT; val pan = SceneStyle.PANEL_HEIGHT
+        val yaw = (-dirRad).toFloat()
+        for (side in doubleArrayOf(-1.0, 1.0)) {
+            out += BoxItem((cx + side * half * rx).toFloat(), ph / 2, (cz + side * half * rz).toFloat(), t, ph, t,
+                color[0], color[1], color[2], intensity, yaw)
+        }
+        out += BoxItem(cx, ph - pan / 2 - 0.05f, cz, (widthM - t).toFloat(), pan, 0.04f,
+            color[0], color[1], color[2], intensity * 0.9f, yaw)
+    }
+
+    /** Faint 10 m reference grid around everything visible: shows scale, not terrain. */
+    private fun addGrid(out: MutableList<BoxItem>, pts: List<Enu>) {
+        if (pts.isEmpty()) return
+        val step = 10.0
+        val minE = floor((pts.minOf { it.east } - 30) / step) * step; val maxE = ceil((pts.maxOf { it.east } + 30) / step) * step
+        val minN = floor((pts.minOf { it.north } - 30) / step) * step; val maxN = ceil((pts.maxOf { it.north } + 30) / step) * step
+        if ((maxE - minE) / step + (maxN - minN) / step > 160) return // huge area: skip the grid
+        val c = SceneStyle.SNOW_MARK
+        var x = minE
+        while (x <= maxE) {
+            out += BoxItem(x.toFloat(), 0f, (-(minN + maxN) / 2).toFloat(), 0.05f, 0.01f, (maxN - minN).toFloat(), c[0], c[1], c[2], 0.22f)
+            x += step
+        }
+        var n = minN
+        while (n <= maxN) {
+            out += BoxItem(((minE + maxE) / 2).toFloat(), 0f, (-n).toFloat(), (maxE - minE).toFloat(), 0.01f, 0.05f, c[0], c[1], c[2], 0.22f)
+            n += step
+        }
+    }
+
+    /** Small yellow arrow on the ground pointing true north, 6 m west of [at]. */
+    private fun addNorthArrow(out: MutableList<BoxItem>, at: Enu) {
+        val x = (at.east - 6).toFloat(); val z = (-at.north).toFloat()
+        val y = SceneStyle.FINISH_BANNER
+        out += BoxItem(x, 0.03f, z, 0.25f, 0.05f, 3f, y[0], y[1], y[2], 0.9f)
+        for (s in floatArrayOf(-1f, 1f)) {
+            out += BoxItem(x + s * 0.35f, 0.03f, z - 1.2f, 0.2f, 0.05f, 1.1f, y[0], y[1], y[2], 0.9f, yawRad = s * 0.6f)
+        }
+    }
+
+    private fun speedColor(kmh: Double?): FloatArray {
+        if (kmh == null) return floatArrayOf(0.5f, 0.5f, 0.5f)
+        val t = (kmh / 60.0).coerceIn(0.0, 1.0).toFloat() // green (slow) -> yellow -> white (fast)
+        return if (t < 0.5f) floatArrayOf(0.21f + t * 1.5f, 0.88f, 0.63f - t) else floatArrayOf(0.96f, 0.88f + (t - 0.5f) * 0.2f, 0.13f + (t - 0.5f) * 1.6f)
+    }
+
+    private fun addTrack(out: MutableList<BoxItem>, track: List<TrackSample>) {
+        if (track.size < 2) return
+        var last = track.first()
+        for (s in track.drop(1)) {
+            val dx = s.pos.east - last.pos.east; val dn = s.pos.north - last.pos.north
+            val len = hypot(dx, dn)
+            if (len < 1.5 && s !== track.last()) continue
+            val c = speedColor(s.speedKmh)
+            val yaw = atan2(dn, dx).toFloat() // segment along local X, rotated to point at the next sample
+            out += BoxItem(((last.pos.east + s.pos.east) / 2).toFloat(), 0.06f, (-(last.pos.north + s.pos.north) / 2).toFloat(),
+                len.toFloat(), 0.08f, 0.25f, c[0], c[1], c[2], 0.9f, yawRad = yaw)
+            last = s
+        }
+    }
+
+    private fun addMarker(out: MutableList<BoxItem>, e: Enu, height: Float, body: FloatArray, top: FloatArray) {
+        val x = LocalProjection.sceneX(e); val z = LocalProjection.sceneZ(e)
+        out += BoxItem(x, height / 2, z, 0.35f, height, 0.35f, body[0], body[1], body[2], 1f)
+        out += BoxItem(x, height + 0.15f, z, 0.45f, 0.3f, 0.45f, top[0], top[1], top[2], 1f)
+    }
+
+    /** GPS accuracy circle on the ground (radius = reported 68% accuracy). */
+    private fun addRing(out: MutableList<BoxItem>, e: Enu, radius: Double) {
+        val r = radius.coerceIn(1.0, 60.0)
+        val n = 24
+        val seg = (2 * PI * r / n * 1.05).toFloat()
+        for (i in 0 until n) {
+            val a = 2 * PI * i / n
+            val x = (e.east + r * cos(a)).toFloat(); val z = (-(e.north + r * sin(a))).toFloat()
+            out += BoxItem(x, 0.04f, z, 0.12f, 0.04f, seg, 0.21f, 0.88f, 0.63f, 0.7f, yawRad = (a).toFloat())
+        }
+    }
+}
+
+/** Camera helpers for the course viewer. Scene axes: +X east, +Y up, -Z north. */
+object GeoCameras {
+    /** Overview camera circling [center]; yaw 0 = looking north, pitch = degrees down from horizontal. */
+    fun orbit(center: Enu, distanceM: Double, yawDeg: Double, pitchDeg: Double): CameraPose {
+        val yaw = yawDeg * PI / 180; val pitch = pitchDeg.coerceIn(5.0, 89.0) * PI / 180
+        val horiz = distanceM * cos(pitch)
+        val ex = center.east - horiz * sin(yaw); val en = center.north - horiz * cos(yaw)
+        return CameraPose(ex.toFloat(), (distanceM * sin(pitch)).toFloat(), (-en).toFloat(),
+            center.east.toFloat(), 0f, (-center.north).toFloat())
+    }
+
+    /**
+     * First-person view from [eye] using a world-frame orientation: [forward]
+     * and [up] are (east, north, up) vectors, e.g. from Android's rotation
+     * vector sensor. Rotation only: the eye never moves (no 6DoF).
+     */
+    fun lookFrom(eye: Enu, forward: DoubleArray, up: DoubleArray, eyeHeight: Float = GeoSceneBuilder.EYE_HEIGHT): CameraPose {
+        val fl = sqrt(forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]).takeIf { it > 1e-6 } ?: 1.0
+        val x = eye.east.toFloat(); val z = (-eye.north).toFloat()
+        return CameraPose(x, eyeHeight, z,
+            (x + forward[0] / fl * 10).toFloat(), (eyeHeight + forward[2] / fl * 10).toFloat(), (z - forward[1] / fl * 10).toFloat(),
+            up[0].toFloat(), up[2].toFloat(), (-up[1]).toFloat())
+    }
+
+    /** First-person view with a heading (clockwise from north) and pitch (+ = up), e.g. from touch drag. */
+    fun lookHeading(eye: Enu, headingDeg: Double, pitchDeg: Double, eyeHeight: Float = GeoSceneBuilder.EYE_HEIGHT): CameraPose {
+        val h = headingDeg * PI / 180; val p = pitchDeg.coerceIn(-80.0, 80.0) * PI / 180
+        return lookFrom(eye, doubleArrayOf(sin(h) * cos(p), cos(h) * cos(p), sin(p)), doubleArrayOf(0.0, 0.0, 1.0), eyeHeight)
+    }
+
+    /** Chase camera behind and above a replayed skier heading [headingDeg]. */
+    fun chase(skier: Enu, headingDeg: Double, backM: Double = 14.0, heightM: Double = 7.0): CameraPose {
+        val h = headingDeg * PI / 180
+        val ex = skier.east - backM * sin(h); val en = skier.north - backM * cos(h)
+        val ax = skier.east + 10 * sin(h); val an = skier.north + 10 * cos(h)
+        return CameraPose(ex.toFloat(), heightM.toFloat(), (-en).toFloat(), ax.toFloat(), 0.5f, (-an).toFloat())
+    }
+
+    /** Orbit distance that fits all [pts] in a 50° (vertical FOV) overview. */
+    fun fitDistance(pts: List<Enu>, center: Enu): Double =
+        max(30.0, (pts.maxOfOrNull { hypot(it.east - center.east, it.north - center.north) } ?: 15.0) * 1.9)
+
+    fun center(pts: List<Enu>): Enu = if (pts.isEmpty()) Enu(0.0, 0.0) else
+        Enu((pts.minOf { it.east } + pts.maxOf { it.east }) / 2, (pts.minOf { it.north } + pts.maxOf { it.north }) / 2)
+}

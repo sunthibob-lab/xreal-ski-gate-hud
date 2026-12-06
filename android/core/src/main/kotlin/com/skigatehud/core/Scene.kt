@@ -13,15 +13,25 @@ data class BoxItem(
     val sx: Float, val sy: Float, val sz: Float,
     val r: Float, val g: Float, val b: Float,
     val intensity: Float,
+    /** Rotation about the vertical axis (radians, counter-clockwise seen from above). */
+    val yawRad: Float = 0f,
 )
 
 /** Camera pose and lens for one frame. */
 data class CameraPose(
     val eyeX: Float, val eyeY: Float, val eyeZ: Float,
     val targetX: Float, val targetY: Float, val targetZ: Float,
+    val upX: Float = 0f, val upY: Float = 1f, val upZ: Float = 0f,
 )
 
-data class SceneFrame(val camera: CameraPose, val boxes: List<BoxItem>)
+data class SceneFrame(
+    val camera: CameraPose,
+    val boxes: List<BoxItem>,
+    val fogStart: Float = SceneStyle.FOG_START,
+    val fogEnd: Float = SceneStyle.FOG_END,
+    val far: Float = SceneStyle.FAR,
+    val fovYDeg: Float = SceneStyle.FOV_Y_DEG,
+)
 
 /** Visual tuning shared by all renderers. */
 object SceneStyle {

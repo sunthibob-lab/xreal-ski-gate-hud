@@ -12,8 +12,8 @@ android {
         // Beam Pro ships Android 14; XREAL SDK docs require Android 10+ (API 29).
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "2.0.0"
     }
 
     buildTypes {
@@ -39,6 +39,8 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    // OpenStreetMap map view for run routes (Apache-2.0). Tiles need internet; the route draws regardless.
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // JVM UI smoke tests (no emulator needed).
     testImplementation("junit:junit:4.13.2")

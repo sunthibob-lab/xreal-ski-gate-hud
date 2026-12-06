@@ -1,0 +1,98 @@
+package com.skigatehud.core.geo
+
+import com.skigatehud.core.GateColor
+
+/** A gate placed by geographic coordinates. Gates are virtual: there is nothing physical here. */
+data class GeoGate(val point: GeoPoint, val color: GateColor, val widthM: Double = DEFAULT_WIDTH_M) {
+    companion object { const val DEFAULT_WIDTH_M = 4.0 }
+}
+
+/**
+ * A slalom course defined by WGS84 coordinates. Red and blue always alternate
+ * in course order ([normalized] enforces it). Each gate faces the course
+ * direction: its panel is perpendicular to the line from the previous gate to
+ * the next one.
+ */
+data class GeoCourse(val name: String, val gates: List<GeoGate>) {
+
+    /** Same course with colours re-alternated (RED first). */
+    fun normalized(): GeoCourse = copy(gates = gates.mapIndexed { i, g ->
+        g.copy(color = if (i % 2 == 0) GateColor.RED else GateColor.BLUE)
+    })
+
+    fun withGate(point: GeoPoint, widthM: Double = GeoGate.DEFAULT_WIDTH_M): GeoCourse =
+        copy(gates = gates + GeoGate(point, GateColor.RED, widthM)).normalized()
+
+    fun withoutLastGate(): GeoCourse = copy(gates = gates.dropLast(1))
+
+    /** Projection origin: the first gate (or [fallback] for an empty course). */
+    fun projection(fallback: GeoPoint? = null): LocalProjection? =
+        (gates.firstOrNull()?.point ?: fallback)?.let { LocalProjection(it.copy(altM = null)) }
+
+    /** Course direction at gate [i], degrees clockwise from north (0 for a single gate). */
+    fun directionDeg(i: Int): Double {
+        val n = gates.size
+        if (n < 2) return 0.0
+        if (n == 2) return Geo.bearingDeg(gates[0].point, gates[1].point)
+        // Gate i-1 and i+1 sit on the same side of the zig-zag, so their line is the fall line.
+        // At the ends, use the nearest such pair.
+        val a = (i - 1).coerceIn(0, n - 3)
+        return Geo.bearingDeg(gates[a].point, gates[a + 2].point)
+    }
+
+    /** Sum of straight lines gate to gate, metres. */
+    val lengthM: Double get() = gates.zipWithNext().sumOf { (a, b) -> Geo.distanceM(a.point, b.point) }
+
+    companion object {
+        const val MAX_GATES = 99
+
+        /**
+         * Lay out a giant-slalom-style course from a start point: gates every
+         * [spacingM] metres along [bearingDeg], alternating [offsetM] left and right
+         * of the fall line, RED first.
+         */
+        fun generate(
+            name: String, start: GeoPoint, bearingDeg: Double, gateCount: Int,
+            spacingM: Double, offsetM: Double, widthM: Double = GeoGate.DEFAULT_WIDTH_M,
+        ): GeoCourse {
+            require(gateCount in 1..MAX_GATES) { "gateCount must be 1..$MAX_GATES" }
+            require(spacingM in 3.0..200.0) { "spacing must be 3..200 m" }
+            require(offsetM in 0.0..50.0) { "offset must be 0..50 m" }
+            require(widthM in 1.0..20.0) { "width must be 1..20 m" }
+            val gates = (0 until gateCount).map { i ->
+                val along = Geo.destination(start.copy(altM = null), bearingDeg, spacingM * (i + 1))
+                val side = if (i % 2 == 0) -1.0 else 1.0 // RED left, BLUE right of the fall line
+                val p = if (offsetM > 0) Geo.destination(along, bearingDeg + 90.0 * side, offsetM) else along
+                GeoGate(p, if (i % 2 == 0) GateColor.RED else GateColor.BLUE, widthM)
+            }
+            return GeoCourse(name, gates)
+        }
+    }
+}
+
+/**
+ * Averages stationary fixes to place a gate at the user's position. GPS is
+ * only metres-accurate, so the result carries the averaged accuracy and is
+ * rejected when it is poor.
+ */
+class PositionAverager(private val maxAccuracyM: Double = 10.0) {
+    private val lats = ArrayList<Double>(); private val lons = ArrayList<Double>()
+    private val accs = ArrayList<Double>()
+
+    val count: Int get() = lats.size
+
+    fun reset() { lats.clear(); lons.clear(); accs.clear() }
+
+    /** Adds a fix; returns false if it was rejected for poor accuracy. */
+    fun add(lat: Double, lon: Double, accuracyM: Double?): Boolean {
+        if (accuracyM == null || accuracyM > maxAccuracyM) return false
+        lats += lat; lons += lon; accs += accuracyM
+        return true
+    }
+
+    /** Mean position and mean accuracy, or null when there are too few samples. */
+    fun result(minSamples: Int = 5): Pair<GeoPoint, Double>? {
+        if (lats.size < minSamples) return null
+        return GeoPoint(lats.average(), lons.average()) to accs.average()
+    }
+}

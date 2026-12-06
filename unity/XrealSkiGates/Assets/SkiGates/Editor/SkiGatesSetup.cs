@@ -85,6 +85,32 @@ namespace SkiGates.EditorTools
             Debug.Log("[SkiGates] Scene created at " + ScenePath + " and added to Build Settings.");
         }
 
+        const string GeoScenePath = Root + "/Scenes/GeoCourseViewer.unity";
+
+        /// <summary>V2: stationary viewer for a GPS course exported from the Android app (GPX).</summary>
+        [MenuItem("Ski Gates/2b. Create Geo Course Viewer Scene (V2)")]
+        public static void CreateGeoScene()
+        {
+            CreateScene(); // ensures folders and the material exist
+            var material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = Color.black;
+            RenderSettings.skybox = null;
+            var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
+            var cam = camGo.AddComponent<Camera>();
+            camGo.AddComponent<HeadPoseDriver>();
+            camGo.transform.position = new Vector3(0, 1.7f, 0);
+            var app = new GameObject("Geo Viewer App").AddComponent<GeoViewerApp>();
+            app.xrCamera = cam;
+            app.gateMaterial = material;
+            EditorSceneManager.SaveScene(scene, GeoScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(GeoScenePath, true), new EditorBuildSettingsScene(ScenePath, true) };
+            AssetDatabase.SaveAssets();
+            Debug.Log("[SkiGates] Geo viewer scene created at " + GeoScenePath + " (first in Build Settings). " +
+                      "Copy course.gpx to Application.persistentDataPath on the device.");
+        }
+
         [MenuItem("Ski Gates/3. Build APK")]
         public static void BuildApk()
         {

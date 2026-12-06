@@ -10,4 +10,8 @@
     <color name="warn">#FFFFB020</color>
     <color name="button_bg">#FF1C2126</color>
     <color name="button_stroke">#FF3A444C</color>
+    <color name="good">#FF35E0A0</color>
+    <color name="fair">#FFFFD11A</color>
+    <color name="bad">#FFFF4D3A</color>
+    <color name="card">#FF101316</color>
 </resources>

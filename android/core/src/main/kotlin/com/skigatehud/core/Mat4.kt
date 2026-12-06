@@ -53,10 +53,17 @@ object Mat4 {
         return out
     }
 
-    /** Model matrix that scales a unit cube (-0.5..0.5) to [box] and translates it. */
+    /** Model matrix T * Ry(yaw) * S mapping a unit cube (-0.5..0.5) onto [box]. */
     fun boxModel(box: BoxItem, out: FloatArray = FloatArray(16)): FloatArray {
         identity(out)
-        out[0] = box.sx; out[5] = box.sy; out[10] = box.sz
+        if (box.yawRad == 0f) {
+            out[0] = box.sx; out[5] = box.sy; out[10] = box.sz
+        } else {
+            val c = kotlin.math.cos(box.yawRad); val s = kotlin.math.sin(box.yawRad)
+            out[0] = c * box.sx; out[2] = -s * box.sx
+            out[5] = box.sy
+            out[8] = s * box.sz; out[10] = c * box.sz
+        }
         out[12] = box.cx; out[13] = box.cy; out[14] = box.cz
         return out
     }

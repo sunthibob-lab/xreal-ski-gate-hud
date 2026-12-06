@@ -1,0 +1,172 @@
+package com.skigatehud.core.geo
+
+import com.skigatehud.core.GateColor
+import com.skigatehud.core.gps.FixSource
+import com.skigatehud.core.gps.GpsFix
+import com.skigatehud.core.gps.RecordedRun
+import com.skigatehud.core.gps.SpeedSource
+import com.skigatehud.core.gps.TrackPoint
+import org.w3c.dom.Element
+import java.io.InputStream
+import java.time.Instant
+import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
+
+/** Contents of a GPX file: a recorded run (trk), a gate course (wpt), or both. */
+data class GpxContent(val run: RecordedRun?, val course: GeoCourse?)
+
+/**
+ * GPX 1.1 reader/writer. Runs are written as tracks (one trkseg per recording
+ * segment) and courses as waypoints, so both open in any GPS or mapping tool.
+ * Accuracy, speed and gate width go into a private extension namespace.
+ */
+object Gpx {
+    const val NS_GPX = "http://www.topografix.com/GPX/1/1"
+    const val NS_EXT = "https://github.com/sunthibob-lab/xreal-ski-gate-hud/gpx/1"
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    private fun num(v: Double, digits: Int) = String.format(Locale.US, "%.${digits}f", v)
+    private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
+
+    private fun header(sb: StringBuilder, name: String, timeMs: Long?, ext: String = "") {
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        sb.append("<gpx version=\"1.1\" creator=\"XREAL Ski Gate HUD\" xmlns=\"$NS_GPX\" xmlns:sgh=\"$NS_EXT\">\n")
+        sb.append("  <metadata><name>${esc(name)}</name>")
+        if (timeMs != null) sb.append("<time>${iso(timeMs)}</time>")
+        if (ext.isNotEmpty()) sb.append("<extensions>$ext</extensions>")
+        sb.append("</metadata>\n")
+    }
+
+    private fun waypoints(sb: StringBuilder, course: GeoCourse) {
+        course.gates.forEachIndexed { i, g ->
+            sb.append("  <wpt lat=\"${num(g.point.lat, 7)}\" lon=\"${num(g.point.lon, 7)}\">")
+            g.point.altM?.let { sb.append("<ele>${num(it, 1)}</ele>") }
+            sb.append("<name>G${i + 1}</name><type>${g.color.name}</type>")
+            sb.append("<extensions><sgh:width>${num(g.widthM, 2)}</sgh:width></extensions></wpt>\n")
+        }
+    }
+
+    fun writeCourse(course: GeoCourse): String {
+        val sb = StringBuilder()
+        header(sb, course.name, null, "<sgh:kind>course</sgh:kind>")
+        waypoints(sb, course)
+        sb.append("</gpx>\n")
+        return sb.toString()
+    }
+
+    fun writeRun(run: RecordedRun, course: GeoCourse? = null): String {
+        val sb = StringBuilder()
+        val ext = buildString {
+            append("<sgh:kind>run</sgh:kind>")
+            run.activeSeconds?.let { append("<sgh:activeSeconds>${num(it, 2)}</sgh:activeSeconds>") }
+            run.courseName?.let { append("<sgh:course>${esc(it)}</sgh:course>") }
+        }
+        header(sb, run.name, run.startTimeMs, ext)
+        if (course != null) waypoints(sb, course)
+        sb.append("  <trk><name>${esc(run.name)}</name>\n")
+        for ((_, seg) in run.points.groupBy { it.segment }.toSortedMap()) {
+            sb.append("    <trkseg>\n")
+            for (p in seg) {
+                val f = p.fix
+                sb.append("      <trkpt lat=\"${num(f.lat, 7)}\" lon=\"${num(f.lon, 7)}\">")
+                f.altitudeM?.let { sb.append("<ele>${num(it, 1)}</ele>") }
+                sb.append("<time>${iso(f.timeMs)}</time><extensions>")
+                f.accuracyM?.let { sb.append("<sgh:acc>${num(it, 1)}</sgh:acc>") }
+                f.verticalAccuracyM?.let { sb.append("<sgh:vacc>${num(it, 1)}</sgh:vacc>") }
+                f.speedMps?.let { sb.append("<sgh:gpsSpeed>${num(it, 2)}</sgh:gpsSpeed>") }
+                f.speedAccuracyMps?.let { sb.append("<sgh:sacc>${num(it, 2)}</sgh:sacc>") }
+                f.bearingDeg?.let { sb.append("<sgh:bearing>${num(it, 1)}</sgh:bearing>") }
+                p.speedMps?.let { sb.append("<sgh:speed>${num(it, 2)}</sgh:speed><sgh:speedSrc>${p.speedSource.name}</sgh:speedSrc>") }
+                sb.append("<sgh:src>${f.source.name}</sgh:src><sgh:mono>${f.elapsedNanos}</sgh:mono>")
+                sb.append("</extensions></trkpt>\n")
+            }
+            sb.append("    </trkseg>\n")
+        }
+        sb.append("  </trk>\n</gpx>\n")
+        return sb.toString()
+    }
+
+    fun read(input: InputStream, fallbackName: String = "Imported"): GpxContent {
+        val f = DocumentBuilderFactory.newInstance()
+        f.isNamespaceAware = true
+        // No DTDs or external entities in untrusted files (XXE).
+        for ((feature, value) in listOf(
+            "http://apache.org/xml/features/disallow-doctype-decl" to true,
+            "http://xml.org/sax/features/external-general-entities" to false,
+            "http://xml.org/sax/features/external-parameter-entities" to false,
+        )) runCatching { f.setFeature(feature, value) }
+        runCatching { f.isExpandEntityReferences = false }
+        val doc = f.newDocumentBuilder().parse(input)
+        val root = doc.documentElement
+        require(root.localName == "gpx") { "Not a GPX file" }
+
+        val meta = children(root, "metadata").firstOrNull()
+        val name = meta?.let { text(it, "name") } ?: fallbackName
+        val metaTime = meta?.let { text(it, "time") }?.let { parseTime(it) }
+        val metaExt = meta?.let { children(it, "extensions").firstOrNull() }
+
+        val wpts = children(root, "wpt")
+        val course = if (wpts.isEmpty()) null else GeoCourse(
+            metaExt?.let { text(it, "course") } ?: name,
+            wpts.map { w ->
+                val ext = children(w, "extensions").firstOrNull()
+                GeoGate(
+                    GeoPoint(w.getAttribute("lat").toDouble(), w.getAttribute("lon").toDouble(), text(w, "ele")?.toDoubleOrNull()),
+                    runCatching { GateColor.valueOf(text(w, "type") ?: "") }.getOrDefault(GateColor.RED),
+                    ext?.let { text(it, "width") }?.toDoubleOrNull() ?: GeoGate.DEFAULT_WIDTH_M,
+                )
+            },
+        ).normalized()
+
+        val points = ArrayList<TrackPoint>()
+        var seg = 0
+        for (trk in children(root, "trk")) for (ts in children(trk, "trkseg")) {
+            val pts = children(ts, "trkpt")
+            if (pts.isEmpty()) continue
+            for (pt in pts) {
+                val ext = children(pt, "extensions").firstOrNull()
+                fun e(tag: String) = ext?.let { text(it, tag) }
+                val timeMs = text(pt, "time")?.let { parseTime(it) } ?: continue
+                val fix = GpsFix(
+                    timeMs = timeMs,
+                    elapsedNanos = e("mono")?.toLongOrNull() ?: (timeMs * 1_000_000L),
+                    lat = pt.getAttribute("lat").toDouble(),
+                    lon = pt.getAttribute("lon").toDouble(),
+                    altitudeM = text(pt, "ele")?.toDoubleOrNull(),
+                    accuracyM = e("acc")?.toDoubleOrNull(),
+                    verticalAccuracyM = e("vacc")?.toDoubleOrNull(),
+                    speedMps = e("gpsSpeed")?.toDoubleOrNull(),
+                    speedAccuracyMps = e("sacc")?.toDoubleOrNull(),
+                    bearingDeg = e("bearing")?.toDoubleOrNull(),
+                    source = e("src")?.let { runCatching { FixSource.valueOf(it) }.getOrNull() } ?: FixSource.FILE,
+                )
+                points += TrackPoint(fix, seg, e("speed")?.toDoubleOrNull(),
+                    e("speedSrc")?.let { runCatching { SpeedSource.valueOf(it) }.getOrNull() } ?: SpeedSource.NONE)
+            }
+            seg++
+        }
+        val run = if (points.isEmpty()) null else RecordedRun(
+            name = name,
+            startTimeMs = metaTime ?: points.first().fix.timeMs,
+            points = points,
+            activeSeconds = metaExt?.let { text(it, "activeSeconds") }?.toDoubleOrNull(),
+            courseName = metaExt?.let { text(it, "course") },
+        )
+        return GpxContent(run, course)
+    }
+
+    private fun parseTime(s: String): Long? = runCatching { Instant.parse(s.trim()).toEpochMilli() }.getOrNull()
+
+    private fun children(parent: Element, localName: String): List<Element> {
+        val out = ArrayList<Element>()
+        val nodes = parent.childNodes
+        for (i in 0 until nodes.length) {
+            val n = nodes.item(i)
+            if (n is Element && (n.localName ?: n.nodeName.substringAfter(':')) == localName) out += n
+        }
+        return out
+    }
+
+    private fun text(parent: Element, localName: String): String? =
+        children(parent, localName).firstOrNull()?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+}
