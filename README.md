@@ -1,10 +1,83 @@
-# XREAL Ski HUD — Version 2 (real GPS tracking + geo-referenced 3D course)
+# XREAL Ski HUD — Version 3 (redesigned interface · real GPS tracking · 3D course editor)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing. The gate course is **virtual**: the app never guides you through real
 > gates and must not be used for navigation or obstacle avoidance. GPS is accurate only to
 > several metres. Use the 3D course view and the glasses **only while standing still or after
 > the run**; the course view hides itself when GPS shows you moving.
+
+## Version 3.0: redesigned interface
+
+Version 3 reorganises the app into **four sections** on a left navigation rail: **Home**,
+**Course Setup**, **Live Run** and **Run History**. They use one dark, high-contrast design with
+large buttons and big numbers. **Nothing working was removed:** GPS recording, the 3D course
+view and replay, the GPS course tools, GPX import/export, the camera planner and the V1 indoor
+simulation are all still there (under *More* on Home, or *More tools* in Course Setup).
+
+The colours mean the same thing everywhere: **green** = GPS working / measured,
+**yellow** = limited accuracy or an **estimate (≈)**, **red** = unavailable.
+
+![Home](docs/images/v3_home.png)
+
+| Section | What you see and do |
+|---|---|
+| **Home** | Current **ski hill** (typed by you, or taken from a saved course: the app has no map database), **GPS status** with accuracy and satellites, **location status** (unknown / approximate / located / *at your course*), **selected course** (gates, length, ≈ drop), **total runs** and the last run date. Two big buttons: **Quick Start Run** (starts recording at once and opens Live Run; GPS joins as soon as it has a fix) and **Course Setup**. *More*: camera planner, 3D course view, indoor simulation, device check |
+| **Course Setup** | A **3D editor** of the course on a model of the hill. Drag to turn the view, pinch to zoom. **Add gates**, then tap the snow: gates are numbered and alternate **red/blue**. Tap a gate to select it, **drag it to move it**, delete it. **⟲ ⟳** turn the whole course (direction shown as a compass bearing). **− / +** set the hill steepness. **Preview** flies along the course. **Save / Load / New** (new at your GPS position, or in a labelled practice area). Shows **number of gates, course length and elevation change** with its source |
+| **Live Run** | **Speed** (largest), **run time**, **max** and **average speed**, **distance**, **elevation**, **vertical descent**, **GPS accuracy/status**, **course name** and an **estimated course-progress bar** with gate ticks. Each value says where it comes from: *Measured · GPS Doppler*, *Calculated from GPS track*, or *≈ estimate*. **Start / Pause / Resume**, **Stop & save**, **Glasses HUD** |
+| **Run History** | Every run as a card: **date, ski hill, duration, max speed, avg speed, distance, vertical descent**, with *LOW GPS* and *SIMULATED* badges. **Personal bests**, a **progress chart** (max speed, avg speed, distance or descent per run) and **Compare**: pick two runs to see them side by side with the change. Tap a card for the route map, statistics and 3D replay |
+
+| Live Run while recording (emulator, injected GPS) | Course Setup: 3D editor |
+|---|---|
+| ![](docs/images/v3_live_run.png) | ![](docs/images/v3_course_setup.png) |
+| **Run History** with a comparison | **Glasses HUD** (black is transparent on the Air 2) |
+| ![](docs/images/v3_history.png) | ![](docs/images/v3_glasses_hud.png) |
+
+### Honest numbers: measured vs estimated
+
+* **Speed** is shown only from a current fix of ±15 m or better, otherwise **--** with the
+  reason. It is labelled *Measured · GPS Doppler*, or *Calculated from GPS positions* (yellow)
+  when the receiver gives no Doppler speed.
+* **Max speed** counts only fixes that were accurate enough. **Average speed** is distance ÷ run
+  time. It appears after 5 s with a usable fix.
+* **Elevation** and **vertical descent** come from GPS altitude, which is 2–3× less accurate than
+  the position. They are always shown with **≈** and the vertical accuracy when the receiver
+  reports it. Descent ignores ups and downs under 5 m.
+* **Course progress** is the nearest point on the gate-to-gate line, so it is an **estimate**
+  (≈ gate N of M, GPS ±). It is never shown as a gate being passed, and it reads *unknown* without
+  a usable fix or more than 60 m from the course.
+* **The hill in Course Setup** is a **flat tilted plane**, not terrain. Its slope is either your
+  setting (labelled *your estimate*) or a plane fitted through the GPS altitudes saved with 3+
+  gates (*from GPS altitude ±*). With neither, it is drawn flat and the elevation change reads
+  *unknown*.
+* **Personal bests and charts** leave out runs with poor GPS (fewer than 70% of fixes at ±15 m or
+  better) and simulated demo runs.
+
+### Glasses HUD (XREAL Air 2)
+
+*Live Run → Glasses HUD.* It shows only **speed, run timer, course name, an estimated progress
+bar and GPS status**, in one corner, using at most about 30% of the width and 28% of the height.
+Everything else is black, which is transparent on the Air 2's see-through display. There are no
+gate directions, no flashing and no animation. Tap to close; long-press to move it to another
+corner.
+
+* The Air 2 is **3DoF only**, and in this mode it is a head-locked screen, so the HUD stays fixed
+  in your view and needs no tracking. It is not anchored to the slope.
+* If Android exposes the glasses as a separate **presentation display**, the HUD goes there and
+  the Beam Pro screen stays as the controller. Otherwise (mirror mode) the Beam Pro window itself
+  becomes the HUD.
+* **Safety:** the HUD is for glances while standing, on the lift, or between runs. Don't watch it
+  while skiing. The run records with the screen off in a pocket either way.
+
+### Testing (stationary)
+
+All development and testing were done indoors, standing still. GPS movement was injected on the
+emulator (`adb emu geo fix …`) and in JVM tests (Robolectric `LocationManager` shadow). See
+*§5 What was tested* for the earlier versions; v3 adds 11 core tests (hill model, course
+summary and progress, descent, run comparison, editor maths, GPX hill/slope) and 4 screen tests
+(`RedesignSmokeTest`: Home status and Quick Start; Live Run measured/estimated labels; history
+loading and comparison; editor add/move/rotate/slope/save, including screen ↔ hill picking).
+
+## Version 2
 
 Version 2 adds two connected systems to the V1 app, which is still included.
 
@@ -32,17 +105,19 @@ compatibility report written before the V2 changes. It has the sources and the r
 
 ## Install
 
-`dist/SkiGateHud-v2.1.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
-a GPS phone.
+`dist/SkiGateHud-v3.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+a GPS phone. It installs over v2.x and keeps your runs and courses.
 
 ```bash
-adb install -r dist/SkiGateHud-v2.1.0-release.apk
+adb install -r dist/SkiGateHud-v3.0.0-release.apk
 ```
 
-The first launch shows a safety notice. Tap **ALLOW LOCATION**; on Android 13+ also allow
-notifications, which the recording service needs.
+The first launch shows a safety notice. Tap the **GPS** tile on Home (or *Quick Start Run*) to
+allow location; on Android 13+ also allow notifications, which the recording service needs.
 
-## The screens
+## The V2 screens
+
+V3 renamed these: the dashboard is *Live Run*, Runs is *Run History*, and *Gate courses* is *More tools → GPS & GPX* in Course Setup.
 
 ![Home screen with device check (emulator)](docs/images/v2_home.png)
 
@@ -275,15 +350,15 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v2.1.0-debug.apk`: debuggable build
-* `SkiGateHud-v2.1.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v3.0.0-debug.apk`: debuggable build
+* `SkiGateHud-v3.0.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v2.1.0-release.apk
+adb install -r dist\SkiGateHud-v3.0.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).

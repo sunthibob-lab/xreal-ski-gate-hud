@@ -23,15 +23,6 @@
     <string name="kmh">km/h</string>
 
     <!-- V2: real GPS tracking + geo course -->
-    <string name="home_title">XREAL SKI HUD · V2</string>
-    <string name="home_subtitle">Real GPS run recording · geo-referenced 3D gate course · post-run replay</string>
-    <string name="home_dashboard">LIVE GPS DASHBOARD</string>
-    <string name="home_courses">GATE COURSES</string>
-    <string name="home_course_view">3D COURSE VIEW</string>
-    <string name="home_runs">RUNS · MAP · REPLAY</string>
-    <string name="home_simulation">INDOOR SIMULATION (V1)</string>
-    <string name="home_permission">ALLOW LOCATION</string>
-    <string name="device_check">DEVICE CHECK</string>
     <string name="v2_safety_title">Read before use</string>
     <string name="v2_safety_body">• Record runs with the device in a pocket and the screen off. Do not look at the display while skiing.
 • The gate course is virtual. The app does not guide you through real gates and must not be used for navigation or obstacle avoidance.
@@ -39,28 +30,14 @@
 • Use the 3D course view and the glasses only while standing still or after the run.
 • The XREAL Air 2 has no cameras: nothing is anchored to the real slope.</string>
     <string name="v2_safety_ack">I understand</string>
-    <string name="v2_banner">RECORDS WITH SCREEN OFF · DON\'T LOOK WHILE SKIING · NOT FOR NAVIGATION</string>
 
-    <string name="dash_speed_unit">km/h</string>
-    <string name="dash_time">ELAPSED</string>
-    <string name="dash_distance">DISTANCE</string>
-    <string name="dash_max">MAX</string>
-    <string name="dash_course">COURSE</string>
-    <string name="dash_no_course">none selected</string>
     <string name="dash_start">Start run</string>
     <string name="dash_pause">Pause</string>
     <string name="dash_resume">Resume</string>
     <string name="dash_stop">Stop &amp; save</string>
-    <string name="dash_courses">COURSES</string>
-    <string name="dash_view">3D VIEW</string>
-    <string name="dash_runs">RUNS</string>
     <string name="dash_saved">Run saved: %1$s</string>
     <string name="dash_not_saved">Nothing recorded: run not saved.</string>
     <string name="dash_need_permission">Location permission is needed for GPS.</string>
-    <string name="rec_idle">NOT RECORDING</string>
-    <string name="rec_on">● REC</string>
-    <string name="rec_paused_pill">PAUSED</string>
-    <string name="rec_stopped">SAVED</string>
 
     <string name="rec_channel">Run recording</string>
     <string name="rec_title">Recording ski run (GPS)</string>
@@ -72,11 +49,9 @@
 Stop to view the course.</string>
     <string name="view_disclaimer">Virtual course model from GPS coordinates (±several m). Not an overlay of the real slope.</string>
     <string name="view_no_course">No course selected. Create one under GATE COURSES.</string>
-    <string name="runs_empty">No runs yet. Record one on the dashboard, import a GPX file, or create a labelled demo run.</string>
     <string name="map_attribution">Map © OpenStreetMap contributors</string>
 
     <!-- Camera course planner (prototype) -->
-    <string name="home_camera">CAMERA PLANNER</string>
     <string name="cam_title">CAMERA COURSE PLANNER · PROTOTYPE</string>
     <string name="cam_hint">Stand still. Tap the snow to add a gate, tap a gate to select it, drag to move it. Gates follow the camera when you turn, not when you walk.</string>
     <string name="cam_downhill">DOWNHILL = WHERE I POINT</string>

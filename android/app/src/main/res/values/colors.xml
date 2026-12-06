@@ -14,9 +14,4 @@
     <color name="fair">#FFFFD11A</color>
     <color name="bad">#FFFF4D3A</color>
     <color name="card">#FF101316</color>
-    <!-- v3 design system -->
-    <color name="bg">#FF0B0E11</color>
-    <color name="surface">#FF161B21</color>
-    <color name="surface2">#FF1F262E</color>
-    <color name="stroke">#FF2A333C</color>
 </resources>
