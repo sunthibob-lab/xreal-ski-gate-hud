@@ -10,6 +10,9 @@
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
 
     <!-- V2: real location for run recording (foreground only; no background location). -->
+    <!-- Camera course planner: standard Android camera access (no XREAL API exists for it). -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Keeps recording with the screen off while the device is in a pocket. -->
@@ -26,6 +29,13 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SkiGateHud">
+        <!-- ARCore is only queried (ArCoreApk.checkAvailability); the app works without it. -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity
+            android:name=".cam.CameraPlanActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|smallestScreenSize|density"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
         <activity
             android:name=".HomeActivity"
             android:exported="true"

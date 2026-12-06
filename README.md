@@ -27,15 +27,16 @@ compatibility report written before the V2 changes. It has the sources and the r
 | Post-run statistics, route map, 3D replay | ✅ for any recorded or imported GPX run | The map needs internet for OpenStreetMap tiles; the route draws anyway |
 | Real-time 3D red/blue gates, course editor, geo positioning, 3D course | ✅ | The native app draws on the Beam Pro screen, which it shows in the glasses |
 | Head orientation tracking | ⚠️ **3DoF (rotation) only**, through the **Unity/XREAL build** (Air 2 IMU). The native app uses the **Beam Pro's own** rotation sensor | No 6DoF on Air 2. Needs **Air 2 Ultra**, or XREAL One + Eye |
+| Live camera course planning (v2.1) | ⚠️ **Prototype.** Beam Pro back camera through standard Android CameraX, gates drawn over it, aligned while you **turn** (rotation sensor). Camera access while the glasses are in use is checked on the device, not documented | Gates that stay put while you **walk** need ARCore (the app checks support) or 6DoF glasses. See [`docs/CAMERA_AR_FEASIBILITY.md`](docs/CAMERA_AR_FEASIBILITY.md) |
 | Spatial anchors / gates pinned to the real slope | ❌ **Not possible.** The Air 2 has no cameras, and the Beam Pro cameras are not exposed for tracking by any XREAL API | Needs Air 2 Ultra (or One + Eye). The closest supported option is GPS geo-referencing in a model view, plus one-time compass north alignment (Unity) |
 
 ## Install
 
-`dist/SkiGateHud-v2.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+`dist/SkiGateHud-v2.1.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
 a GPS phone.
 
 ```bash
-adb install -r dist/SkiGateHud-v2.0.0-release.apk
+adb install -r dist/SkiGateHud-v2.1.0-release.apk
 ```
 
 The first launch shows a safety notice. Tap **ALLOW LOCATION**; on Android 13+ also allow
@@ -114,6 +115,59 @@ app's data folder as `course.gpx`. Open the **Geo Course Viewer** scene (menu
 *Ski Gates → 2b*), hold the Beam Pro pointing where you look and tap to align north. Head
 rotation from the Air 2 then looks around the course (§3).
 
+## Camera course planner (prototype, v2.1)
+
+**Read first:** [`docs/CAMERA_AR_FEASIBILITY.md`](docs/CAMERA_AR_FEASIBILITY.md) checks what
+this hardware can and cannot do. It was written before this feature was built.
+
+Home → **CAMERA PLANNER** shows the Beam Pro's **back camera** live, with virtual red/blue gates
+drawn over it. It is for planning a course **while standing still**.
+
+| Planner on the emulator: live back camera (the emulator's synthetic test pattern) with 4 tapped gates at 13–30 m | GLASSES VIEW: full screen, no controls |
+|---|---|
+| ![](docs/images/v21_camera_planner.png) | ![](docs/images/v21_glasses_view.png) |
+
+| Do this | What happens |
+|---|---|
+| Stand at your planning spot, point the camera at the slope | Live camera picture. The dashed yellow line is the level horizon |
+| Set **HEIGHT** (camera above the snow) and **SLOPE**; point downhill and tap **DOWNHILL = WHERE I POINT** | This is the ground model that turns a tap into a distance. A wrong value makes gates nearer or farther than intended |
+| **Tap the snow** | Adds a gate there (alternating red/blue), numbered, with its distance |
+| Tap a gate / **drag** it | Selects it / moves it over the snow |
+| **COLOUR**, **▲ EARLIER**, **▼ LATER**, **DELETE**, or tap a row in the list | Recolour, reorder, delete, select |
+| Turn the camera left/right/up/down | Gates stay on the same spot of the picture (rotation sensor). **ALIGN ◀ ▶** corrects compass error; **FOV − +** calibrates the lens if gates drift when you turn |
+| **SAVE / LOAD / NEW** | Layouts are `.camcourse` text files (gates in metres from you, the ground model, and the GPS position if available) |
+| **GLASSES VIEW** | Camera and gates full screen, no controls, for the Air 2 virtual screen. **EXIT GLASSES VIEW** or Back returns |
+
+**What it is, honestly:**
+
+* Camera access uses **standard Android CameraX**. XREAL's SDK has no API for the Beam Pro's
+  cameras; its camera API is for a camera *on the glasses*, which only the XREAL One + Eye has.
+* Gates are 3D points around **your standing spot**. They stay aligned while the camera
+  **rotates**, because the Beam Pro's rotation sensor is used. **If you walk, they slide.**
+  Nothing is anchored to the slope, and the screen says so.
+* In the Air 2 you see a **flat window** with the camera picture. It is not overlaid on the real
+  slope you see through the lenses: the Air 2 has no camera and only 3DoF rotation, so it cannot
+  register anything to the terrain.
+* Whether the Beam Pro lets third-party apps use its rear camera **while the glasses are in use**
+  is not documented. The screen shows the camera state, and any error, in its bottom line and in
+  logcat (`SkiGateHud`).
+* Device check on the home screen lists every camera Android exposes (focal length, sensor size,
+  logical multi-camera) and asks ARCore whether this device supports 6DoF camera tracking. If it
+  says `SUPPORTED_*`, an ARCore-based tracker is the next step for gates that stay put while you
+  walk (on the Beam Pro screen).
+* The overlay hides above 5 km/h of GPS speed, like the 3D course view.
+
+**Test it (stationary, indoors is fine):**
+
+1. Home → read the **Device check**: `Cameras (Camera2)` and `ARCore` lines.
+2. CAMERA PLANNER → allow the camera → the bottom line must say `LIVE`. If it says `FAILED`,
+   `DISABLED BY DEVICE POLICY` or `NO back camera`, that line answers "can third-party apps use the
+   camera in this mode".
+3. Tap three spots on the floor → three numbered gates. Turn the device slowly: the gates should
+   stay on their spots (small lag is normal). Walk two steps: they slide (expected).
+4. Drag a gate, reorder with ▲/▼, recolour, delete. SAVE, NEW, LOAD → the layout comes back.
+5. Connect the Air 2, open the app on the glasses screen, tap GLASSES VIEW.
+
 ## V2 architecture
 
 ```
@@ -128,12 +182,16 @@ android/core (pure Kotlin, JVM-tested)
   gps/Tracking.kt      SpeedEstimator (Doppler, else positions ≥2 s; never simulated), DistanceAccumulator (jitter filter)
   gps/RunRecorder.kt   IDLE → RECORDING ⇄ PAUSED → STOPPED, monotonic time, segments
   gps/RunStats.kt      post-run statistics
+  cam/CameraPlan.kt    v2.1: camera pose, pinhole view model, ground-plane model, gate quads, hit test, .camcourse format
 android/app
   gps/LocationHub.kt   framework LocationManager (no Play services), GNSS status, mock → EXTERNAL
   gps/RecordingService foreground service (type location): records with the screen off
   gps/Storage.kt       GPX files in app storage, selected course
   HomeActivity, DashboardActivity, CoursesActivity, CourseViewActivity, RunsActivity, RunDetailActivity (osmdroid)
   OrientationTracker   rotation-vector sensor → (east, north, up), magnetic declination → true north
+  cam/CameraPlanActivity  v2.1: CameraX back-camera preview + editor panel + save/load + glasses view
+  cam/PlanOverlayView     v2.1: draws projected gates over the preview; tap/drag editing
+  cam/CameraDiagnostics   v2.1: Camera2 camera list, device-policy block, ARCore availability check
   GateRenderer         unchanged GLES 3.0 renderer, generalised to any SceneFrame (rotated boxes, free camera)
 unity/…/Core/GeoCourse.cs, Runtime/GeoCourseView.cs, Runtime/GeoViewerApp.cs   3DoF geo viewer for the glasses
 ```
@@ -204,7 +262,7 @@ inspected.
 | | A. Native Android app (`android/`) | B. Unity + XREAL SDK project (`unity/`) |
 |---|---|---|
 | Tech | Kotlin, OpenGL ES 3.0, plain Android SDK (no XREAL SDK) | Unity 2022.3 LTS, C#, XREAL SDK 3.1.0 |
-| Status | **Built here. APKs in `dist/`.** 69 JVM tests pass (54 core + 15 app), lint has 0 errors, verified running on an Android emulator | C# **compile-checked here** against Unity reference assemblies; core tests pass. **You build the APK on Windows.** |
+| Status | **Built here. APKs in `dist/`.** 85 JVM tests pass (68 core + 17 app), lint has 0 errors, verified running on an Android emulator | C# **compile-checked here** against Unity reference assemblies; core tests pass. **You build the APK on Windows.** |
 | Head tracking | None: the course is fixed in the view | 3DoF via XREAL (`XRInputSubsystem` "XREAL Head Tracking"), course recentred to where you face |
 | Glasses output | Uses Android's **Presentation API** when the glasses appear as a secondary display; otherwise renders on the device screen (see §2.4) | Stereo rendering through the XREAL display subsystem |
 | Controls | Touch steering, on-screen buttons, keyboard, gamepad, BT remote | Beam Pro virtual-controller gestures and keyboard (no steering yet: follows the racing line) |
@@ -217,15 +275,15 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v2.0.0-debug.apk`: debuggable build
-* `SkiGateHud-v2.0.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v2.1.0-debug.apk`: debuggable build
+* `SkiGateHud-v2.1.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v2.0.0-release.apk
+adb install -r dist\SkiGateHud-v2.1.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).
@@ -479,6 +537,8 @@ The Unity build is the only way to use the **Air 2's own head tracking**, which 
 | **V2 Robolectric tests** (real activities + Android LocationManager): home device check, dashboard **NO FIX → GOOD → 36 km/h → INSUFFICIENT "--"**, START/PAUSE/STOP & SAVE writing a GPX whose stats match, recording service started, no-GNSS detection, demo course → 3D view modes, **course view hidden at 21.6 km/h**, demo run → statistics → 3D replay | ✅ 6/6 |
 | Unity V2 geo core (GPX from the Android app, projection vs haversine, DTD rejection, movement lock) | ✅ 4 tests (12 Unity core tests in total) |
 | **Real v2.0.0 APK on an Android 11 emulator**, with fixes injected through the emulator console | ✅ device check (GNSS YES, rotation vector YES). Dashboard: GPS GOOD ±5 m, START REC → 36.0 km/h `src=DOPPLER`, distance 220 m for 22 × 10 m steps (no distance added while standing), STOP & SAVE wrote a 47-point GPX. Runs list and run page: 220 m, max 36.0 km/h, descent 53 m (55 m fed), route drawn. 3D REPLAY. DEMO course → OVERVIEW and LOOK AROUND (`view mode LOOK`). Moving lock: `view lock=true` at 36 km/h, `lock=false` again once stopped. Found and fixed here: the emulator's GNSS HAL puts wall-clock time into `elapsedRealtimeNanos` (fix age showed −1.8e9 s), so the app now uses the delivery time when a fix's timestamp is in the future |
+| **Camera planner v2.1**: 14 core tests (tap → ray → ground model → screen round trip, flat and sloped ground, pure rotation keeps a gate on its 3D point, gate geometry, add/move/recolour/delete/reorder, hit test, `.camcourse` round trip and rejection) + 2 Robolectric tests (editing, sky taps ignored, drag, panel buttons, save/new/load, glasses view, home button, ARCore line) | ✅ 16/16 |
+| **Camera planner on the Android 11 emulator** (real v2.1.0 APK, emulator's synthetic back camera) | ✅ Device check lists the camera (`id 1 BACK · f=3.30 mm · sensor 3.20×2.40 mm · LEVEL_3`). CameraX bound the back camera (`state=LIVE`, 4:3 stream 640×480, lens FOV 52°×40°). 4 taps added RED/BLUE gates at 12.6, 18.4, 24.7 and 30.0 m. Tilting the emulated device from −5° to −14° pitch moved every gate up the screen (pose-driven reprojection). GLASSES VIEW (`cam glasses view true`). ARCore on this emulator image: `UNKNOWN_ERROR` (no Google Play Services for AR). The emulator's camera picture ignores its virtual sensors, so alignment against a real scene could **not** be tested here. While testing I capped the overlay redraw at ~30 fps and fixed the FOV label refresh |
 | `android` Gradle build: debug + release APK | ✅ builds (AGP 8.13.2, Kotlin 2.1.21, compileSdk 35, minSdk 29) |
 | Android Lint | ✅ 0 errors (benign warnings: targetSdk 34 on purpose, fixed landscape) |
 | Core unit tests (course, run state machine, speed ramp, pause, finish, formatting, steering) | ✅ 20/20 |
@@ -507,6 +567,9 @@ dotnet build unity/ci/EditorCompileCheck
 
 **Not tested (needs your hardware or a licensed Unity editor):**
 
+* **The camera planner on a Beam Pro**: whether its rear camera opens while the Air 2 is attached
+  and in its glasses mode, how well the gates hold their spots as you turn (sensor lag and compass
+  error), the real lens FOV, and what ARCore reports on the Beam Pro.
 * **Real GNSS outdoors.** On the emulator, fixes were injected through the emulator's location
   console, so accuracy and Doppler behaviour of a real receiver on snow was not observed.
   Whether your Beam Pro has a GNSS receiver at all: see the Device check screen.
@@ -538,6 +601,7 @@ dotnet build unity/ci/EditorCompileCheck
   look-around uses the phone/Beam Pro orientation, not the head. Use the Unity build for Air 2
   head rotation.
 * **No spatial anchors / 6DoF** on Air 2 (hardware). See `docs/COMPATIBILITY_V2.md` for upgrades.
+* **Camera planner gates follow rotation only.** They slide when you walk, distances depend on the ground model you set (camera height, slope), and the camera picture in the glasses is a flat window, not registered to the real slope.
 * Map tiles come from the public OpenStreetMap servers, which is fine for light personal use.
   Heavy use needs your own tile source (OSM tile usage policy).
 * V1 simulation: native app has no head tracking. The view is fixed to the screen or glasses.
@@ -552,6 +616,7 @@ dotnet build unity/ci/EditorCompileCheck
 android/                 Native app (Gradle): core/ (pure Kotlin) + app/ (Android)
 dist/                    Prebuilt APKs (debug + release)
 docs/COMPATIBILITY_V2.md V2 hardware/SDK compatibility report (read first)
+docs/CAMERA_AR_FEASIBILITY.md  Camera AR planning: what this hardware can do (v2.1)
 docs/images/             Previews and screenshots
 unity/XrealSkiGates/     Unity project (Assets/SkiGates/{Core,Runtime,Editor,Tests}, Packages/manifest.json)
 unity/XREAL-SDK/         Put com.xreal.xr.tar.gz here (not committed)

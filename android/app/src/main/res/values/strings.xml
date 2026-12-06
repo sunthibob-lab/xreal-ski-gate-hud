@@ -74,4 +74,15 @@ Stop to view the course.</string>
     <string name="view_no_course">No course selected. Create one under GATE COURSES.</string>
     <string name="runs_empty">No runs yet. Record one on the dashboard, import a GPX file, or create a labelled demo run.</string>
     <string name="map_attribution">Map © OpenStreetMap contributors</string>
+
+    <!-- Camera course planner (prototype) -->
+    <string name="home_camera">CAMERA PLANNER</string>
+    <string name="cam_title">CAMERA COURSE PLANNER · PROTOTYPE</string>
+    <string name="cam_hint">Stand still. Tap the snow to add a gate, tap a gate to select it, drag to move it. Gates follow the camera when you turn, not when you walk.</string>
+    <string name="cam_downhill">DOWNHILL = WHERE I POINT</string>
+    <string name="cam_gates">GATES (COURSE ORDER)</string>
+    <string name="cam_glasses">GLASSES VIEW</string>
+    <string name="cam_exit_glasses">EXIT GLASSES VIEW</string>
+    <string name="cam_tap_snow">Tap on the snow below the horizon line (within 250 m).</string>
+    <string name="cam_no_gates">No gates yet: tap the camera picture.</string>
 </resources>

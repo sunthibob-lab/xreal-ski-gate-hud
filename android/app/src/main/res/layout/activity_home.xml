@@ -21,6 +21,7 @@
             android:orientation="horizontal" android:layout_marginTop="8dp">
             <Button android:id="@+id/btnRuns" style="@style/ControlButton" android:layout_height="72dp" android:text="@string/home_runs" />
             <Button android:id="@+id/btnSimulation" style="@style/ControlButton" android:layout_height="72dp" android:text="@string/home_simulation" />
+            <Button android:id="@+id/btnCamera" style="@style/ControlButton" android:layout_height="72dp" android:text="@string/home_camera" />
             <Button android:id="@+id/btnPermission" style="@style/ControlButton" android:layout_height="72dp" android:text="@string/home_permission" />
         </LinearLayout>
 

@@ -22,6 +22,7 @@ class HomeActivity : Activity() {
         findViewById<Button>(R.id.btnCourseView).setOnClickListener { startActivity(Intent(this, CourseViewActivity::class.java)) }
         findViewById<Button>(R.id.btnRuns).setOnClickListener { startActivity(Intent(this, RunsActivity::class.java)) }
         findViewById<Button>(R.id.btnSimulation).setOnClickListener { startActivity(Intent(this, MainActivity::class.java)) }
+        findViewById<Button>(R.id.btnCamera).setOnClickListener { startActivity(Intent(this, com.skigatehud.app.cam.CameraPlanActivity::class.java)) }
         findViewById<Button>(R.id.btnPermission).setOnClickListener { Ui.requestLocation(this) }
         if (!safetyShown) showSafety()
     }
@@ -65,7 +66,8 @@ class HomeActivity : Activity() {
             appendLine("Displays                 ${dm.displays.size} total · ${pres.size} presentation ${pres.joinToString { it.name }}")
             appendLine("Head tracking (native)   NO  (Air 2 3DoF only via the Unity/XREAL build)")
             appendLine("6DoF / spatial anchors   NO  (Air 2 has no cameras; needs Air 2 Ultra / One + Eye)")
-            append("Map tiles                OpenStreetMap, needs internet (route draws offline)")
+            appendLine("Map tiles                OpenStreetMap, needs internet (route draws offline)")
+            append(com.skigatehud.app.cam.CameraDiagnostics.report(this@HomeActivity))
         }
     }
 

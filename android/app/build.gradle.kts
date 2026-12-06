@@ -12,8 +12,8 @@ android {
         // Beam Pro ships Android 14; XREAL SDK docs require Android 10+ (API 29).
         minSdk = 29
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.0.0"
+        versionCode = 4
+        versionName = "2.1.0"
     }
 
     buildTypes {
@@ -41,6 +41,13 @@ dependencies {
     implementation(project(":core"))
     // OpenStreetMap map view for run routes (Apache-2.0). Tiles need internet; the route draws regardless.
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // Live camera preview for AR course planning (Apache-2.0).
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    // Only used to ASK whether this device supports ARCore (ArCoreApk.checkAvailability).
+    // No ARCore session is started in this prototype.
+    implementation("com.google.ar:core:1.57.0")
 
     // JVM UI smoke tests (no emulator needed).
     testImplementation("junit:junit:4.13.2")
