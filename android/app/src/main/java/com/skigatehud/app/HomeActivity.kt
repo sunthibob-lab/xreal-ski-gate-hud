@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.skigatehud.app.gps.GpsUi
 import com.skigatehud.app.gps.LocationHub
 import com.skigatehud.app.gps.RecordingService
 import com.skigatehud.app.gps.Storage
@@ -22,7 +23,6 @@ import com.skigatehud.core.geo.CourseProgress
 import com.skigatehud.core.geo.CourseSummary
 import com.skigatehud.core.geo.Geo
 import com.skigatehud.core.geo.GeoCourse
-import com.skigatehud.core.gps.GpsLevel
 import com.skigatehud.core.gps.RecordingState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -71,7 +71,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         courseTile = Tile(this, "Selected course", 24f, R.id.homeCourse)
         runsTile = Tile(this, "Runs recorded", 24f, R.id.homeRuns)
         for (t in listOf(gpsTile, locTile, courseTile)) { t.value.maxLines = 1; t.value.ellipsize = TextUtils.TruncateAt.END; t.note.maxLines = 2 }
-        gpsTile.view.setOnClickListener { if (!LocationHub.hasPermission(this)) Ui.requestLocation(this) }
+        gpsTile.view.setOnClickListener { GpsUi.showDialog(this) }
         courseTile.view.setOnClickListener { go(Section.COURSE) }
         runsTile.view.setOnClickListener { go(Section.HISTORY) }
         val tiles = Style.hbox(this).apply {
@@ -162,31 +162,26 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         hill.text = if (h != null) "Hill: ${h.first}  ·  ${h.second}" else "Ski hill not set · tap to set"
         hill.setTextColor(if (h != null) Style.TEXT else Style.DIM)
 
-        // GPS
+        // GPS: the diagnosis names the cause instead of a generic "no signal".
+        val diag = LocationHub.diagnosis(this)
+        val lvl = GpsUi.level(diag)
         val q = LocationHub.quality()
         val perm = LocationHub.hasPermission(this)
-        val lvl = if (!perm) Style.Level.NONE else Style.level(q.level)
-        val sats = LocationHub.satellites?.let { " · ${it.used}/${it.visible} satellites" } ?: ""
-        gpsTile.set(
-            when { !perm -> "Off"; q.level == GpsLevel.GOOD -> "Good"; q.level == GpsLevel.FAIR -> "Limited"; else -> "No signal" },
-            "",
-            when {
-                !perm -> "Location permission needed. Tap here."
-                q.accuracyM != null && q.level != GpsLevel.STALE -> String.format(Locale.US, "Accuracy ±%.0f m%s", q.accuracyM, sats)
-                else -> Style.gpsWords(q.level) + sats
-            }, lvl, valueColor = lvl.color)
+        gpsTile.set(diag.headline, "", diag.detail.substringBefore(". ") + (if (GpsUi.actionLabel(diag.action) != null) " · tap" else ""), lvl, valueColor = lvl.color)
 
-        // Location
-        val f = LocationHub.lastFix
+        // Location: a satellite fix, or a network fix clearly marked approximate.
+        val f = LocationHub.displayFix()
         val c = course
         if (f == null || !perm) {
-            locTile.set("Unknown", "", if (perm) "Waiting for the first GPS position" else "No location access", Style.Level.NONE, Style.DIM)
+            locTile.set("Unknown", "", if (perm) "No position yet" else "No location access", Style.Level.NONE, Style.DIM)
         } else {
             val coord = String.format(Locale.US, "%.5f°%s %.5f°%s ±%.0f m", abs(f.lat), if (f.lat >= 0) "N" else "S",
                 abs(f.lon), if (f.lon >= 0) "E" else "W", f.accuracyM ?: Double.NaN)
-            val near = c?.let { CourseProgress.of(it, f.point, 100.0) }
+            val satellite = f === LocationHub.lastFix
+            val near = if (satellite && q.usable) c?.let { CourseProgress.of(it, f.point, 100.0) } else null
             when {
-                !q.usable -> locTile.set("Approximate", "", "Last known: $coord", Style.Level.LIMITED, Style.YELLOW)
+                !satellite -> locTile.set("Approximate", "", "Wi-Fi/cell position $coord (not GPS)", Style.Level.LIMITED, Style.YELLOW)
+                !q.usable -> locTile.set("Approximate", "", "GPS fix too inaccurate: $coord", Style.Level.LIMITED, Style.YELLOW)
                 near != null -> locTile.set("At your course", "", "≈ ${near.offsetM.toInt()} m from the course line · $coord", Style.Level.OK, Style.GREEN)
                 else -> locTile.set("Located", "", coord, Style.level(q.level), Style.TEXT)
             }

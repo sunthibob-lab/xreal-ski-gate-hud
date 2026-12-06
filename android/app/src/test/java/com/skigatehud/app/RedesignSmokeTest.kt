@@ -91,14 +91,14 @@ class RedesignSmokeTest {
         Storage.selectCourse(app, Storage.saveCourse(app, courseDownFrom(start)))
         val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
         advance(0.6)
-        assertEquals("No signal", a.text(R.id.homeGps))
+        assertEquals("Starting GPS…", a.text(R.id.homeGps))
         assertEquals("Test slalom", a.text(R.id.homeCourse))
         assertEquals("0", a.text(R.id.homeRuns))
         assertTrue(a.text(R.id.homeHill), a.text(R.id.homeHill).contains("Test Hill") && a.text(R.id.homeHill).contains("selected course"))
         assertTrue(a.allText().contains("8 gates"))
 
         fix(start, 4f, 0f)
-        assertEquals("Good", a.text(R.id.homeGps))
+        assertEquals("GPS good", a.text(R.id.homeGps))
         assertEquals("At your course", a.text(R.id.homeLocation))
 
         Storage.setHillName(app, "My Hill"); advance(1.0); fix(start, 4f, 0f)
@@ -108,6 +108,31 @@ class RedesignSmokeTest {
         assertEquals(RecordingState.RECORDING, LocationHub.recorder.state)
         assertEquals(RecordingService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
         assertEquals(DashboardActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+    }
+
+    @Test fun approximatePermissionAndNetworkLocationAreNamed() {
+        // Network (Wi-Fi/cell) fix while GPS searches: shown as approximate, never recorded.
+        val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
+        advance(0.6)
+        LocationHub.startRecording()
+        val net = Location(LocationManager.NETWORK_PROVIDER).apply {
+            latitude = start.lat; longitude = start.lon; accuracy = 350f
+            time = System.currentTimeMillis(); elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        }
+        shadowOf(app.getSystemService(LocationManager::class.java)).simulateLocation(net)
+        advance(0.6)
+        assertEquals("Approximate", a.text(R.id.homeLocation))
+        assertTrue(a.allText(), a.allText().contains("Wi-Fi/cell position"))
+        assertEquals(0, LocationHub.recorder.live(SystemClock.elapsedRealtimeNanos()).pointCount)
+        assertEquals(null, LocationHub.lastFix)
+        LocationHub.resetForTest()
+
+        // Approximate-only permission (Android 12+ choice) is detected and named.
+        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val b = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
+        advance(0.6)
+        assertEquals("Approximate location only", b.text(R.id.homeGps))
+        assertEquals(com.skigatehud.core.gps.GpsAction.GRANT_PRECISE, LocationHub.diagnosis(b).action)
     }
 
     @Test fun liveRunLabelsMeasuredAndEstimatedValues() {

@@ -122,7 +122,10 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
             addView(progressBar, LinearLayout.LayoutParams(-1, Style.dp(ctx, 18)).apply { topMargin = Style.dp(ctx, 4) })
         }
 
-        gpsMessage = Style.text(this, "", 13f, Style.DIM).apply { id = R.id.dashGpsMessage; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        gpsMessage = Style.text(this, "", 13f, Style.DIM).apply {
+            id = R.id.dashGpsMessage; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            setOnClickListener { com.skigatehud.app.gps.GpsUi.showDialog(this@DashboardActivity) }
+        }
         btnRec = Style.button(this, getString(R.string.dash_start), R.drawable.ic_play, Style.Kind.PRIMARY, 60) { onRecButton() }.apply { id = R.id.btnRec }
         btnStop = Style.button(this, getString(R.string.dash_stop), R.drawable.ic_stop, Style.Kind.DANGER, 60) { stopAndSave() }.apply { id = R.id.btnStop }
         val hudBtn = Style.button(this, "Glasses HUD", R.drawable.ic_glasses, Style.Kind.SECONDARY, 60) { openHud() }.apply { id = R.id.btnGlassesHud }
@@ -280,7 +283,11 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
         }
         progressText.setTextColor(if (prog != null) Style.YELLOW else Style.DIM)
 
-        gpsMessage.text = if (!perm) getString(R.string.dash_need_permission) else {
+        gpsMessage.text = if (!perm) getString(R.string.dash_need_permission) else if (LocationHub.lastFix == null) {
+            // No satellite fix at all: say why (indoors, approximate permission, setting off…), tap for facts.
+            val d = LocationHub.diagnosis(this)
+            d.headline + ": " + d.detail.substringBefore(". ").removeSuffix(".") + " · tap"
+        } else {
             val sats = LocationHub.satellites?.let { "${it.used}/${it.visible} sats · " } ?: ""
             sats + q.message
         }

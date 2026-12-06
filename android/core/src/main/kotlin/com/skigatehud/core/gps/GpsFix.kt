@@ -33,4 +33,4 @@ data class GpsFix(
 }
 
 /** Satellite status from GnssStatus (null fields = unknown). */
-data class SatelliteInfo(val used: Int, val visible: Int)
+data class SatelliteInfo(val used: Int, val visible: Int, /** Strongest signal (carrier-to-noise density, dB-Hz) among visible satellites, if reported. */ val bestCn0DbHz: Double? = null)
