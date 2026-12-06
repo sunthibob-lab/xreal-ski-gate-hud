@@ -97,3 +97,11 @@ I checked from here.
 
 **Not claimed:** AR anchoring of gates to the real slope. The Air 2 has no cameras; the terrain
 view is a model, positioned by GPS (± metres) and the DEM (± metres).
+
+## Outcome (v4.0.0)
+
+All of §5 is implemented; see the README's *Version 4.0* section. One change from the plan: the
+demo course was **moved** onto a real ~20° slope chosen from the DEM, so its start altitude
+(≈2136 m) is the DEM value; the old 2100 m was invented and the spot was in the valley. Terrain
+was checked on the emulator from the on-device tile cache, because the emulator has no internet
+route; live download was tested in JVM tests and from the development machine.

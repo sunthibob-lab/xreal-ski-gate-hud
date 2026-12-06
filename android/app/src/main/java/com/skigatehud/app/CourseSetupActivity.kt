@@ -234,8 +234,10 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         val scene = FrameLayout(this).apply {
             addView(glView, FrameLayout.LayoutParams(-1, -1))
             addView(overlayView, FrameLayout.LayoutParams(-1, -1))
-            addView(hintText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(Style.dp(ctx, 12), Style.dp(ctx, 12), Style.dp(ctx, 12), 0) })
+            // Under the view chips (top right), so the two never overlap.
+            addView(hintText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(Style.dp(ctx, 12), Style.dp(ctx, 62), Style.dp(ctx, 12), 0) })
             addView(statusText, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(Style.dp(ctx, 12), 0, Style.dp(ctx, 12), Style.dp(ctx, 12)) })
+            addView(viewChips(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, Style.dp(ctx, 12), Style.dp(ctx, 12), 0) })
             addView(lockOverlay, FrameLayout.LayoutParams(-1, -1))
         }
 
@@ -273,8 +275,6 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             btnSteeper = small("+") { changeSlope(2.0) }.apply { textSize = 24f; contentDescription = "Steeper" }
             addView(triple(btnLessSteep, slopeText, btnSteeper), lp(6))
             addView(Style.caption(ctx, "View"), lp(12))
-            addView(pair(small("Overview") { stopPreview(); fitView() }, small("Side") { stopPreview(); preset(View3d.SIDE) }), lp(6))
-            addView(pair(small("Top") { stopPreview(); preset(View3d.TOP) }, small("From start") { stopPreview(); preset(View3d.START) }), lp(6))
             addView(btnPreview, lp(6))
             addView(Style.caption(ctx, "Terrain"), lp(12))
             addView(terrainText, lp(4))
@@ -296,6 +296,21 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
                 addView(panel)
             }, LinearLayout.LayoutParams(Style.dp(ctx, 270), -1))
         })
+    }
+
+    /** Camera presets, on the 3D view itself: Overview, Side, Top, From start. */
+    private fun viewChips(): LinearLayout {
+        val ctx = this
+        fun chip(label: String, onClick: () -> Unit) = Style.text(ctx, label, 14f, Style.TEXT, Style.MEDIUM).apply {
+            val h = Style.dp(ctx, 14); setPadding(h, Style.dp(ctx, 10), h, Style.dp(ctx, 10))
+            background = Style.rounded(Color.argb(200, 22, 27, 33), 18f, ctx, Style.STROKE)
+            isClickable = true; setOnClickListener { stopPreview(); onClick() }
+        }
+        return Style.hbox(this).apply {
+            listOf(chip("Overview") { fitView() }, chip("Side") { preset(View3d.SIDE) },
+                chip("Top") { preset(View3d.TOP) }, chip("From start") { preset(View3d.START) })
+                .forEachIndexed { i, c -> addView(c, LinearLayout.LayoutParams(-2, -2).apply { if (i > 0) marginStart = Style.dp(ctx, 6) }) }
+        }
     }
 
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@CourseSetupActivity, top) }
@@ -380,8 +395,10 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             View3d.START -> if (local.isNotEmpty()) {
                 // Standing above gate 1, looking down the course.
                 val h = b * PI / 180
-                orbitCenter = Enu(local[0].east + 45 * sin(h), local[0].north + 45 * cos(h))
-                orbitYaw = b; orbitPitch = 18.0; orbitDist = 55.0
+                // Looking down a steep slope from too low squeezes the gates together: look from above.
+                val ahead = (course.lengthM * 0.35).coerceIn(40.0, 150.0)
+                orbitCenter = Enu(local[0].east + ahead * sin(h), local[0].north + ahead * cos(h))
+                orbitYaw = b; orbitPitch = 40.0; orbitDist = ahead * 1.6
             }
         }
     }

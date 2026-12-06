@@ -196,9 +196,9 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
         val b = fix?.bearingDeg
         when {
             !perm || !q.usable || fix == null -> heading.set("--", "", "Needs a usable GPS fix", Style.Level.NONE)
-            kmh == null || kmh < HEADING_MIN_KMH -> heading.set("--", "", "Direction of travel: needs movement", Style.Level.NEUTRAL)
+            kmh == null || kmh < HEADING_MIN_KMH -> heading.set("--", "", "Needs movement", Style.Level.NEUTRAL)
             b == null -> heading.set("--", "", "Receiver reports no direction", Style.Level.NONE)
-            else -> heading.set(String.format(Locale.US, "%.0f°", b), compass(b), "GPS direction of travel (not where you face)", Style.Level.OK)
+            else -> heading.set(String.format(Locale.US, "%.0f°", b), compass(b), "Direction of travel (GPS)", Style.Level.OK)
         }
         val acc = fix?.accuracyM
         if (perm && fix != null && acc != null && q.level != GpsLevel.STALE) {

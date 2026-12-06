@@ -1,10 +1,142 @@
-# XREAL Ski HUD — Version 3 (redesigned interface · real GPS tracking · 3D course editor)
+# XREAL Ski HUD — Version 4 (real 3D terrain · course editor on the hill · honest GPS diagnosis)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing. The gate course is **virtual**: the app never guides you through real
 > gates and must not be used for navigation or obstacle avoidance. GPS is accurate only to
 > several metres. Use the 3D course view and the glasses **only while standing still or after
 > the run**; the course view hides itself when GPS shows you moving.
+
+## Version 4.0: real terrain, clearer GPS, simpler HUD
+
+Version 4 improves the v3 app; nothing working was removed. Before coding I wrote
+[`docs/V4_ASSESSMENT.md`](docs/V4_ASSESSMENT.md): what works, what is simulated, and the four
+problems from the walkthrough investigated one by one.
+
+### Real 3D ski hill
+
+* **Real elevation data.** The hill is now drawn from the public **AWS Terrain Tiles** dataset
+  (Terrarium PNG tiles, decoded as `R·256 + G + B/256 − 32768` m, from the tilezen/joerd
+  format docs). This replaces the flat tilted plane.
+  * The app downloads the tiles around a course once and **caches them on the device**, so the
+    hill works offline afterwards.
+  * The mesh shows the **slope shape** with lighting, **contour lines every 10 m** (bold every
+    50 m) and steep ground shaded darker.
+* **Your GPS position** is a **"You"** pin with its accuracy ring. A Wi-Fi/cell position is
+  labelled *approximate*.
+* **Views.** Drag to rotate and pinch to zoom. Preset chips on the view: **Overview, Side,
+  Top, From start**.
+* **No internet and no cache?** The editor says *Terrain not loaded (reason) · flat plane shown,
+  estimated* and falls back to the v3 plane. It never makes up ground.
+* **Accuracy:**
+  * The tile grid is ~3 m at z15, but the source data is often coarser (≈25–30 m EU-DEM in much
+    of Europe).
+  * It shows the **shape of the hill**, not snow, moguls or the exact piste surface.
+  * Gate positions are GPS coordinates (± metres).
+* **Not claimed:** nothing is anchored to the real slope in AR. The terrain is a model.
+* Data sources and the required attribution are under **Course Setup → Terrain → Sources**.
+
+| Course Setup on real terrain (demo course on a real ~20° slope) | Top view |
+|---|---|
+| ![](docs/images/v4_course_setup_terrain.png) | ![](docs/images/v4_course_setup_top.png) |
+| Gate 7 dragged along the terrain | 3D course view on the same terrain |
+| ![](docs/images/v4_drag_gate.png) | ![](docs/images/v4_course_view_terrain.png) |
+
+### Course creation on the terrain
+
+* **Add gates**, then tap the snow. A ray is cast onto the real terrain surface, not a plane.
+  Gates are numbered and alternate **red/blue**.
+* Tap a gate to select it, then **drag it along the terrain**. You can also delete it or turn
+  the whole course.
+* An empty course opens **looking down the real fall line**, so you can see which way is
+  downhill.
+* The panel shows:
+  * **gate count** and **course length**;
+  * the **elevation drop from terrain data**, plus **start and finish elevation** above sea
+    level;
+  * the **average slope**.
+
+  A course that goes uphill is named as such. The slope buttons are disabled while real terrain
+  is used.
+* **Save / Load / New** as before.
+* The demo course now sits on a real slope near St. Anton, chosen from the DEM for an even ~20°
+  fall line. Its start altitude (≈2136 m) is the DEM value. The old one was invented and sat in
+  the valley.
+
+### Live Run
+
+New tiles: **Heading**, **GPS accuracy** and **GPS connection**.
+
+* **Heading** is the receiver's direction of travel, shown only while moving (≥5 km/h) and only
+  when the receiver reports a bearing. It is not where you are facing.
+* **GPS accuracy** is the 68% radius, with the fix grade.
+* **GPS connection** shows *GPS / Searching / Approx. / Lost / Off*, satellites used/visible and
+  the cause. Tap it for the raw facts.
+
+Every value shows `--` and the reason when there is no sensor reading. Elevation and descent stay
+marked **≈ estimate**.
+
+![Live Run](docs/images/v4_live_run.png)
+
+### Glasses HUD: five things only
+
+**Speed** (largest), **run timer** (with a recording dot), **course name**, **≈ Gate N/M**
+(estimated from GPS position, never "passed") and a **GPS dot**. Everything else is black, which
+is transparent on the Air 2. There are no arrows, no gate guidance and no animation.
+
+![Glasses HUD](docs/images/v4_glasses_hud.png)
+
+### The four problems in the walkthrough
+
+| Seen in the recording | Cause found | What v4 does |
+|---|---|---|
+| **GPS: no signal** | v3 showed one message for three cases: no receiver, receiver not seeing satellites (indoors), location off | A **GPS diagnosis** names the cause, e.g. *Approximate location only*, *Location is off*, *No satellites: indoors?*, *Searching (3 visible, 0 used, best 18 dB-Hz)*. It is based on permission precision, the location setting, GNSS hardware, providers, satellites and signal strength, and time searching. Each cause comes with one action (grant precise location, open settings, go outside). Tap for the raw facts |
+| **Approximate location** | (a) Android 12+ **Approximate** permission: Android blurs the position on purpose. (b) A Wi-Fi/cell fix. v3 also listened to only one provider | Approximate-only permission is detected, and the app offers the **Precise** upgrade. Network location is now heard as well, but it is **shown as approximate and never used for speed, distance or recording** |
+| **Room camera view** | The camera planner shows the real back camera; indoors that is your room | Labelled **LIVE CAMERA**, *for use on the slope; indoors you will see your room* |
+| **Indoor simulation** | The labelled V1 simulated slalom looked like the main feature | Renamed **Indoor demo (simulated)**, moved to the end of *Tools*, and its banner says *simulated course, not your hill* |
+
+### Polish
+
+* One race palette:
+  * **gate red/blue** are also the status red/blue;
+  * **green** = working/measured;
+  * **amber** only for limited accuracy or an estimate;
+  * neutral greys for everything else.
+* Larger, clearer view controls on the 3D scene.
+* Shorter notes under the tiles.
+* *More* is renamed **Tools**.
+
+![Home](docs/images/v4_home.png)
+
+### Checked on the emulator (v4.0.0 debug APK, Android 11, injected stationary GPS)
+
+* **Terrain:** the emulator has no route to the internet, so real z15 tiles downloaded in the
+  dev container were placed in the app's tile cache. That tests the **offline-cache path**. The
+  download path is covered by JVM tests with a fake server, and the tile URL was checked from
+  the container.
+* **Course Setup:**
+  * the demo course showed *Elevation drop 119 m (terrain data) · start 2125 m · finish 2006 m ·
+    20° average*;
+  * tapped gates landed on the surface;
+  * dragging gate 7 moved it along the terrain (length 325 → 451 m);
+  * the Top / From start presets worked.
+* **Live Run and HUD** as in the screenshots above. The 3D course view showed the same terrain.
+* **Speed of the terrain mesh build:** on this **unaccelerated** emulator it took 20–40 s. It
+  runs off the main thread, and the old view stays usable meanwhile. Expect about a second on
+  real hardware. That is **not measured on a Beam Pro**.
+* Not testable here: real GNSS on the Beam Pro, the Air 2 optics, live tile download on the
+  device.
+
+### Tests
+
+* **128 JVM tests** (89 core + 39 app), all passing; lint has no errors.
+* New in v4:
+  * GPS diagnosis (4);
+  * terrain maths against a **real Terrarium tile** (6): tile maths, decoding, DEM sampling,
+    slope and fall line, mesh winding and holes, ray-to-terrain hits;
+  * screen tests: approximate permission and network fix (1); the editor on synthetic terrain
+    and the offline fallback (2).
+
+---
 
 ## Version 3.0: redesigned interface
 
@@ -45,7 +177,8 @@ The colours mean the same thing everywhere: **green** = GPS working / measured,
 * **Course progress** is the nearest point on the gate-to-gate line, so it is an **estimate**
   (≈ gate N of M, GPS ±). It is never shown as a gate being passed, and it reads *unknown* without
   a usable fix or more than 60 m from the course.
-* **The hill in Course Setup** is a **flat tilted plane**, not terrain. Its slope is either your
+* **The hill in Course Setup** (v3; in v4 it is real terrain when it can be loaded, and this
+  plane is the labelled fallback) is a **flat tilted plane**, not terrain. Its slope is either your
   setting (labelled *your estimate*) or a plane fitted through the GPS altitudes saved with 3+
   gates (*from GPS altitude ±*). With neither, it is drawn flat and the elevation change reads
   *unknown*.
@@ -121,11 +254,11 @@ compatibility report written before the V2 changes. It has the sources and the r
 
 ## Install
 
-`dist/SkiGateHud-v3.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+`dist/SkiGateHud-v4.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
 a GPS phone. It installs over v2.x and keeps your runs and courses.
 
 ```bash
-adb install -r dist/SkiGateHud-v3.0.0-release.apk
+adb install -r dist/SkiGateHud-v4.0.0-release.apk
 ```
 
 The first launch shows a safety notice. Tap the **GPS** tile on Home (or *Quick Start Run*) to
@@ -366,15 +499,15 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v3.0.0-debug.apk`: debuggable build
-* `SkiGateHud-v3.0.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v4.0.0-debug.apk`: debuggable build
+* `SkiGateHud-v4.0.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v3.0.0-release.apk
+adb install -r dist\SkiGateHud-v4.0.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).
@@ -708,6 +841,7 @@ android/                 Native app (Gradle): core/ (pure Kotlin) + app/ (Androi
 dist/                    Prebuilt APKs (debug + release)
 docs/COMPATIBILITY_V2.md V2 hardware/SDK compatibility report (read first)
 docs/CAMERA_AR_FEASIBILITY.md  Camera AR planning: what this hardware can do (v2.1)
+docs/V4_ASSESSMENT.md    What worked, what was simulated, the walkthrough issues (before v4)
 docs/images/             Previews and screenshots
 unity/XrealSkiGates/     Unity project (Assets/SkiGates/{Core,Runtime,Editor,Tests}, Packages/manifest.json)
 unity/XREAL-SDK/         Put com.xreal.xr.tar.gz here (not committed)
