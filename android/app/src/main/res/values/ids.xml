@@ -28,6 +28,9 @@
     <item name="dashGps" type="id" />
     <item name="dashRec" type="id" />
     <item name="dashGpsMessage" type="id" />
+    <item name="dashHeading" type="id" />
+    <item name="dashAccuracy" type="id" />
+    <item name="dashConnection" type="id" />
     <item name="dashCourse" type="id" />
     <item name="btnRec" type="id" />
     <item name="btnStop" type="id" />

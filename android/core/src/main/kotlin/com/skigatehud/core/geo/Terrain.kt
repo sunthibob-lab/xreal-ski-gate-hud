@@ -95,13 +95,20 @@ class DemTile(val id: TileId, val heights: FloatArray) {
  * coarser (e.g. ~25–30 m in much of Europe), so small terrain features may be missing.
  */
 class Dem(val zoom: Int, tiles: Collection<DemTile>) {
-    private val byId = tiles.filter { it.id.z == zoom }.associateBy { it.id.x.toLong() shl 32 or it.id.y.toLong() }
-    val tileCount get() = byId.size
+    // Tiles in a dense grid (they always form a small block), so lookups need no hashing.
+    private val list = tiles.filter { it.id.z == zoom }
+    private val minX = list.minOfOrNull { it.id.x } ?: 0
+    private val minY = list.minOfOrNull { it.id.y } ?: 0
+    private val w = (list.maxOfOrNull { it.id.x } ?: -1) - minX + 1
+    private val h = (list.maxOfOrNull { it.id.y } ?: -1) - minY + 1
+    private val grid = arrayOfNulls<FloatArray>(maxOf(0, w * h)).also { g -> list.forEach { g[(it.id.y - minY) * w + (it.id.x - minX)] = it.heights } }
+    val tileCount get() = list.size
 
     private fun sample(px: Int, py: Int): Float? {
-        val tx = Math.floorDiv(px, TileMath.SIZE); val ty = Math.floorDiv(py, TileMath.SIZE)
-        val t = byId[tx.toLong() shl 32 or ty.toLong()] ?: return null
-        return t.heights[(py - ty * TileMath.SIZE) * TileMath.SIZE + (px - tx * TileMath.SIZE)]
+        val tx = Math.floorDiv(px, TileMath.SIZE) - minX; val ty = Math.floorDiv(py, TileMath.SIZE) - minY
+        if (tx < 0 || ty < 0 || tx >= w || ty >= h) return null
+        val t = grid[ty * w + tx] ?: return null
+        return t[(py - (ty + minY) * TileMath.SIZE) * TileMath.SIZE + (px - (tx + minX) * TileMath.SIZE)]
     }
 
     fun elevationAt(lat: Double, lon: Double): Double? {
@@ -147,6 +154,17 @@ fun Ground.slopeDegAt(e: Enu, stepM: Double = 5.0): Double? {
     val hS = heightAt(Enu(e.east, e.north - stepM)) ?: return null
     val gx = (hE - hW) / (2 * stepM); val gy = (hN - hS) / (2 * stepM)
     return Math.toDegrees(atan(sqrt(gx * gx + gy * gy)))
+}
+
+/** Compass bearing of the steepest way down at [e] (degrees), or null when flat or at the data edge. */
+fun Ground.fallLineDegAt(e: Enu, stepM: Double = 20.0): Double? {
+    val hE = heightAt(Enu(e.east + stepM, e.north)) ?: return null
+    val hW = heightAt(Enu(e.east - stepM, e.north)) ?: return null
+    val hN = heightAt(Enu(e.east, e.north + stepM)) ?: return null
+    val hS = heightAt(Enu(e.east, e.north - stepM)) ?: return null
+    val gx = (hE - hW) / (2 * stepM); val gy = (hN - hS) / (2 * stepM)
+    if (sqrt(gx * gx + gy * gy) < 0.01) return null
+    return (Math.toDegrees(kotlin.math.atan2(-gx, -gy)) + 360) % 360
 }
 
 /**

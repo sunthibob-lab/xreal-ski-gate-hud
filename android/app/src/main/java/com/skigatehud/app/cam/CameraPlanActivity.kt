@@ -214,7 +214,7 @@ class CameraPlanActivity : Activity(), LifecycleOwner, PlanOverlayView.Host, Loc
                 val cam = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview)
                 camera = cam
                 readLens(cam)
-                cameraState = "LIVE"
+                cameraState = "LIVE CAMERA"
                 main.postDelayed({
                     val res = preview.resolutionInfo?.resolution
                     cameraLine = "$cameraLine · stream ${res?.width ?: "?"}×${res?.height ?: "?"}"

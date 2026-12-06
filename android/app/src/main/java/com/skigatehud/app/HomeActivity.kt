@@ -93,10 +93,11 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         }
         val tools = Style.hbox(this).apply {
             val items = listOf(
-                tool("Camera planner", R.id.btnCamera) { startActivity(Intent(ctx, com.skigatehud.app.cam.CameraPlanActivity::class.java)) },
                 tool("3D course view", R.id.btnCourseView) { startActivity(Intent(ctx, CourseViewActivity::class.java)) },
-                tool("Indoor simulation", R.id.btnSimulation) { startActivity(Intent(ctx, MainActivity::class.java)) },
+                tool("Camera planner", R.id.btnCamera) { startActivity(Intent(ctx, com.skigatehud.app.cam.CameraPlanActivity::class.java)) },
                 tool("Device check", R.id.btnDeviceCheck) { showDeviceCheck() },
+                // Last and labelled: a fully simulated slalom, not the ski hill.
+                tool("Indoor demo (simulated)", R.id.btnSimulation) { startActivity(Intent(ctx, MainActivity::class.java)) },
             )
             items.forEachIndexed { i, b -> addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = Style.dp(ctx, 8) }) }
         }
@@ -106,7 +107,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
             addView(header)
             addView(tiles, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 16) })
             addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
-            addView(Style.caption(this@HomeActivity, "More"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = Style.dp(ctx, 14); bottomMargin = Style.dp(ctx, 6) })
+            addView(Style.caption(this@HomeActivity, "Tools"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = Style.dp(ctx, 14); bottomMargin = Style.dp(ctx, 6) })
             addView(tools)
             addView(Style.text(ctx, getString(R.string.v3_footer), 13f, Style.YELLOW).apply { gravity = Gravity.CENTER },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })

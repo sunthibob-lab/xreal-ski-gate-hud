@@ -9,11 +9,11 @@ import android.graphics.Typeface
 import android.view.View
 
 /**
- * Minimal HUD for the XREAL Air 2: a small block in one corner on black. On the Air 2's
- * optical see-through display black is transparent, so everything else stays clear.
- * It shows only speed, run timer, course name, an estimated course-progress bar and GPS
- * status: no gate guidance, no flashing, no animation. Head-locked (the Air 2 is a 3DoF
- * screen in this mode), so it is stable and doesn't need tracking.
+ * Minimal HUD for the XREAL Air 2: one block in a corner on black. On the Air 2's optical
+ * see-through display black is transparent, so everything else stays clear.
+ * Five things only, large and high-contrast: speed, run timer, course name, estimated gate
+ * progress ("≈ Gate 5/14") and a GPS dot. No gate guidance, no arrows, no flashing, no animation.
+ * Head-locked (the Air 2 is a 3DoF screen in this mode), so it is stable and needs no tracking.
  */
 class GlassesHudView(context: Context) : View(context) {
 
@@ -25,6 +25,8 @@ class GlassesHudView(context: Context) : View(context) {
         val course: String? = null,
         /** 0..1, or null when unknown (no course / off course / no GPS). */
         val progress: Double? = null,
+        /** "≈ Gate 5/14", or null when unknown. Always an estimate from GPS position. */
+        val gateText: String? = null,
         val gpsLevel: Style.Level = Style.Level.NONE,
         val gpsText: String = "GPS",
     )
@@ -41,67 +43,59 @@ class GlassesHudView(context: Context) : View(context) {
 
     private val d = resources.displayMetrics.density
     // Slightly below full white: bright enough outdoors, not glaring in the glasses.
-    private val white = Color.argb(235, 240, 244, 248)
+    private val white = Color.argb(240, 242, 245, 248)
+    private val dim = Color.argb(200, 190, 198, 206)
+    private val off = Color.argb(150, 120, 130, 140)
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Style.CONDENSED; color = white }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Style.CONDENSED; color = Color.argb(200, 200, 208, 215) }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Style.CONDENSED; color = dim }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
 
     init { setBackgroundColor(Color.BLACK); contentDescription = "Glasses HUD" }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        // The block is at most ~30 % of the width and ~28 % of the height.
-        val bw = (width * 0.30f).coerceAtMost(330 * d)
-        val bh = (height * 0.28f).coerceAtLeast(110 * d).coerceAtMost(height * 0.4f)
+        // The block is at most ~34 % of the width and ~34 % of the height: the view ahead stays clear.
+        val bw = (width * 0.34f).coerceAtMost(380 * d)
+        val bh = (height * 0.34f).coerceAtLeast(120 * d).coerceAtMost(height * 0.45f)
         val m = 24 * d
         val left = if (corner == Corner.BOTTOM_LEFT || corner == Corner.TOP_LEFT) m else width - m - bw
         val top = if (corner == Corner.TOP_LEFT || corner == Corner.TOP_RIGHT) m else height - m - bh
         val s = state
 
-        // Speed (largest), unit.
-        big.textSize = bh * 0.46f
-        big.color = if (s.speed == "--") Color.argb(150, 120, 130, 140) else white
-        val base = top + bh * 0.46f
+        // 1. Speed: the largest thing, top left of the block.
+        big.textSize = bh * 0.52f
+        big.color = if (s.speed == "--") off else white
+        val base = top + bh * 0.50f
         canvas.drawText(s.speed, left, base, big)
-        val sw = big.measureText(s.speed)
-        small.textSize = bh * 0.13f
-        canvas.drawText("km/h", left + sw + 6 * d, base, small)
+        small.textSize = bh * 0.13f; small.color = dim
+        canvas.drawText("km/h", left + big.measureText(s.speed) + 6 * d, base, small)
 
-        // Timer on the right of the block, with a small recording dot.
-        big.textSize = bh * 0.22f; big.color = white
+        // 2. Timer, top right, with a recording dot.
+        big.textSize = bh * 0.22f; big.color = if (s.recording) white else dim
         val tw = big.measureText(s.timer)
-        canvas.drawText(s.timer, left + bw - tw, top + bh * 0.24f, big)
-        fill.color = if (s.recording) Style.RED else Color.argb(150, 120, 130, 140)
-        canvas.drawCircle(left + bw - tw - 10 * d, top + bh * 0.24f - bh * 0.07f, 4.5f * d, fill)
+        val ty = top + bh * 0.22f
+        canvas.drawText(s.timer, left + bw - tw, ty, big)
+        fill.color = if (s.recording) Style.RED else off
+        canvas.drawCircle(left + bw - tw - 11 * d, ty - bh * 0.075f, 5f * d, fill)
 
-        // GPS status dot + words.
+        // 3. GPS: a coloured dot and one word, under the timer.
+        small.textSize = bh * 0.14f; small.color = dim
+        val gy = top + bh * 0.44f
+        val gw = small.measureText(s.gpsText)
         fill.color = s.gpsLevel.color
-        val gy = top + bh * 0.40f
-        small.textSize = bh * 0.12f
-        val gt = s.gpsText
-        val gw = small.measureText(gt)
-        canvas.drawCircle(left + bw - gw - 10 * d, gy - small.textSize * 0.35f, 4.5f * d, fill)
-        canvas.drawText(gt, left + bw - gw, gy, small)
+        canvas.drawCircle(left + bw - gw - 11 * d, gy - small.textSize * 0.35f, 5f * d, fill)
+        canvas.drawText(s.gpsText, left + bw - gw, gy, small)
 
-        // Course name and estimated progress.
-        val cy = top + bh * 0.70f
-        small.textSize = bh * 0.13f
-        canvas.drawText(ellipsize(s.course ?: "No course", small, bw), left, cy, small)
-        val py = top + bh * 0.84f
-        rect.set(left, py, left + bw, py + 6 * d)
-        fill.color = Color.argb(90, 150, 160, 170)
-        canvas.drawRoundRect(rect, 3 * d, 3 * d, fill)
-        s.progress?.let { p ->
-            rect.set(left, py, left + bw * p.toFloat().coerceIn(0f, 1f), py + 6 * d)
-            fill.color = Style.YELLOW // estimate colour
-            canvas.drawRoundRect(rect, 3 * d, 3 * d, fill)
-        }
-        small.textSize = bh * 0.10f
-        canvas.drawText(if (s.progress != null) "≈ course progress (GPS estimate)" else "course progress unknown", left, py + 6 * d + bh * 0.12f, small)
+        // 4. Course name.
+        small.textSize = bh * 0.15f; small.color = dim
+        canvas.drawText(ellipsize(s.course ?: "No course", small, bw), left, top + bh * 0.72f, small)
+
+        // 5. Gate progress, estimated.
+        big.textSize = bh * 0.20f; big.color = if (s.gateText != null) white else off
+        canvas.drawText(s.gateText ?: "Gate –/–", left, top + bh * 0.96f, big)
 
         hint?.let {
-            small.textSize = 13 * d
+            small.textSize = 13 * d; small.color = dim
             val hy = if (top > height / 2) top - 12 * d else top + bh + 26 * d
             canvas.drawText(it, left, hy, small)
         }

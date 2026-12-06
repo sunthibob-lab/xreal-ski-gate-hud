@@ -41,6 +41,7 @@ import com.skigatehud.core.geo.GeoOverlay
 import com.skigatehud.core.geo.GeoPoint
 import com.skigatehud.core.geo.GeoSceneBuilder
 import com.skigatehud.core.geo.Ground
+import com.skigatehud.core.geo.fallLineDegAt
 import com.skigatehud.core.geo.TerrainMesh
 import com.skigatehud.app.terrain.TerrainState
 import com.skigatehud.core.geo.HillModel
@@ -88,6 +89,10 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var btnAdd: Button
     private lateinit var btnDelete: Button
     private lateinit var btnPreview: Button
+    private lateinit var btnLessSteep: Button
+    private lateinit var btnSteeper: Button
+    /** Latest viewer position for the overlay pin (scene ground point). */
+    private var viewerPin: Enu? = null
 
     var course = GeoCourse("New course", emptyList())
         private set
@@ -166,8 +171,10 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         terrain.bind(proj, c, maxOf(350.0, r + 200.0))
     }
 
+    private var viewFitToTerrain = false
     private fun onTerrainChanged() {
         bindTerrain()
+        if (terrain.loaded && !viewFitToTerrain && local.isEmpty() && !previewing) { viewFitToTerrain = true; fitView() }
         refreshPanel()
         terrain.last?.let { Log.i(LocationHub.TAG, "editor terrain: ${terrain.status}") }
     }
@@ -262,7 +269,9 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(Style.caption(ctx, "Course direction"), lp(12))
             addView(triple(small("⟲") { rotate(-5.0) }.apply { textSize = 24f; contentDescription = "Turn course 5° left" }, directionText, small("⟳") { rotate(5.0) }.apply { textSize = 24f; contentDescription = "Turn course 5° right" }), lp(6))
             addView(Style.caption(ctx, "Hill steepness"), lp(12))
-            addView(triple(small("−") { changeSlope(-2.0) }.apply { textSize = 24f; contentDescription = "Less steep" }, slopeText, small("+") { changeSlope(2.0) }.apply { textSize = 24f; contentDescription = "Steeper" }), lp(6))
+            btnLessSteep = small("−") { changeSlope(-2.0) }.apply { textSize = 24f; contentDescription = "Less steep" }
+            btnSteeper = small("+") { changeSlope(2.0) }.apply { textSize = 24f; contentDescription = "Steeper" }
+            addView(triple(btnLessSteep, slopeText, btnSteeper), lp(6))
             addView(Style.caption(ctx, "View"), lp(12))
             addView(pair(small("Overview") { stopPreview(); fitView() }, small("Side") { stopPreview(); preset(View3d.SIDE) }), lp(6))
             addView(pair(small("Top") { stopPreview(); preset(View3d.TOP) }, small("From start") { stopPreview(); preset(View3d.START) }), lp(6))
@@ -301,6 +310,8 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         val s = CourseSummary.of(course, tg)
         val drop = when {
             s.dropM == null -> "Elevation drop: unknown"
+            s.dropSource == HillSource.TERRAIN && s.dropM!! < -0.5 ->
+                String.format(Locale.US, "Goes uphill: finish %.0f m higher (terrain data)", -s.dropM!!)
             s.dropSource == HillSource.TERRAIN -> String.format(Locale.US, "Elevation drop: %.0f m (terrain data)", s.dropM)
             s.dropSource.measured -> String.format(Locale.US, "Elevation drop: ≈%.0f m (GPS altitude ±)", s.dropM)
             else -> String.format(Locale.US, "Elevation drop: ≈%.0f m (estimate from slope)", s.dropM)
@@ -333,6 +344,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             course.gates.isEmpty() -> "Tap “Add gates”, then tap the snow"
             else -> "Drag to turn the view · pinch to zoom · tap a gate to select it"
         }
+        btnLessSteep.isEnabled = !terrain.loaded; btnSteeper.isEnabled = !terrain.loaded
         terrainText.text = terrain.status + if (terrain.loaded) " · tap for sources" else ""
         terrainText.setTextColor(terrain.level.color)
         statusText.text = (if (terrain.loaded) "Hill: real terrain (± several m)" else "Hill model: ${hill.source.label}") +
@@ -352,9 +364,11 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         orbitCenter = GeoCameras.center(pts)
         // The editor is wide: fitting the course across the screen needs less distance than the
         // vertical fit.
-        orbitDist = (GeoCameras.fitDistance(pts, orbitCenter) * 1.15).coerceAtLeast(40.0)
+        orbitDist = if (local.isEmpty()) 320.0 else (GeoCameras.fitDistance(pts, orbitCenter) * 1.15).coerceAtLeast(60.0)
         orbitYaw = course.bearingDeg?.let { it + 90 } ?: 0.0
         orbitPitch = 32.0
+        // No course yet: look down the real fall line, so "downhill" is obvious when placing gates.
+        if (local.isEmpty()) terrain.ground?.fallLineDegAt(orbitCenter)?.let { orbitYaw = it; orbitPitch = 30.0 }
     }
 
     fun preset(v: View3d) {
@@ -439,6 +453,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         }
         camera = currentCamera()
         val viewer = viewerPosition()
+        viewerPin = viewer?.first
         val overlay = GeoOverlay(highlightGate = selected, viewer = viewer?.first, viewerAccuracyM = viewer?.second)
         input = SceneInput(course, proj, camera, overlay, ground, terrain.mesh, locked)
         overlayView.invalidate()
@@ -653,9 +668,22 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
 
         init { contentDescription = "3D course editor" }
 
+        private val pin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Style.GREEN }
+        private val pinText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#06140E"); textSize = 12 * d; typeface = Style.CONDENSED; textAlign = Paint.Align.CENTER }
+
         override fun onDraw(canvas: Canvas) {
             if (locked) return
             val sm = screenMath() ?: return
+            // Your GPS position: a labelled pin, so it can be found at any zoom.
+            viewerPin?.let { v ->
+                val y = (ground.heightAt(v) ?: 0.0).toFloat()
+                sm.project(v.east.toFloat(), y, -v.north.toFloat())?.let { p ->
+                    canvas.drawCircle(p.x, p.y, 4 * d, pin)
+                    canvas.drawLine(p.x, p.y, p.x, p.y - 18 * d, pin.apply { strokeWidth = 2 * d })
+                    canvas.drawRoundRect(p.x - 18 * d, p.y - 34 * d, p.x + 18 * d, p.y - 16 * d, 9 * d, 9 * d, pin)
+                    canvas.drawText("You", p.x, p.y - 21 * d, pinText)
+                }
+            }
             local.forEachIndexed { i, e ->
                 val y = (ground.heightAt(e) ?: 0.0).toFloat()
                 val top = sm.project(e.east.toFloat(), y + SceneStyle.POLE_HEIGHT + 0.9f, -e.north.toFloat()) ?: return@forEachIndexed

@@ -97,6 +97,7 @@ class TerrainSmokeTest {
         waitFor("terrain") { if (a.terrain.last != null && !a.terrain.loaded) throw AssertionError("${a.terrain.last} ${a.terrain.status}"); a.terrain.loaded }
         assertTrue(a.terrain.status, a.terrain.status.startsWith("Real terrain · AWS Terrain Tiles"))
         assertTrue(a.ground.isTerrain)
+        waitFor("mesh") { a.terrain.mesh != null }
         assertNotNull(a.terrain.mesh)
         // Rises 20° to the east: 100 m east is ~36 m higher than the start.
         assertEquals(36.4, a.ground.heightAt(Enu(100.0, 0.0))!!, 1.0)

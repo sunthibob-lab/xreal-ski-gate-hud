@@ -57,6 +57,10 @@ class TerrainTest {
         val s = CourseSummary.of(course, ground)
         assertEquals(HillSource.TERRAIN, s.dropSource)
         assertTrue("drop ${s.dropM}", s.dropM!! in 80.0..160.0) // ~20° over ~330 m
+        // The demo was placed on a fall line toward ~255°.
+        val fall = ground.fallLineDegAt(Enu(0.0, 0.0))!!
+        assertTrue("fall line $fall", fall in 225.0..285.0)
+        assertEquals(180.0, HillModel.slope(20.0, 180.0).fallLineDegAt(Enu(0.0, 0.0))!!, 1e-6)
         val slope = ground.slopeDegAt(proj.toLocal(course.gates[5].point))!!
         assertTrue("slope $slope", slope in 10.0..32.0)
     }

@@ -26,6 +26,7 @@ import com.skigatehud.core.HudFormat
 import com.skigatehud.core.geo.CourseProgress
 import com.skigatehud.core.geo.Geo
 import com.skigatehud.core.geo.GeoCourse
+import com.skigatehud.core.gps.GpsCause
 import com.skigatehud.core.gps.GpsLevel
 import com.skigatehud.core.gps.RecordingState
 import com.skigatehud.core.gps.SpeedSource
@@ -52,6 +53,9 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
     private lateinit var distance: Tile
     private lateinit var elevation: Tile
     private lateinit var descent: Tile
+    private lateinit var heading: Tile
+    private lateinit var accuracy: Tile
+    private lateinit var connection: Tile
     private lateinit var progressBar: ProgressBarView
     private lateinit var progressText: TextView
     private lateinit var gpsMessage: TextView
@@ -93,18 +97,23 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
             addView(speedSource)
         }
 
-        time = Tile(this, "Run time", 30f, R.id.dashTime)
-        max = Tile(this, "Max speed", 30f, R.id.dashMax)
-        avg = Tile(this, "Avg speed", 30f, R.id.dashAvg)
-        distance = Tile(this, "Distance", 30f, R.id.dashDistance)
-        elevation = Tile(this, "Elevation", 30f, R.id.dashElevation)
-        descent = Tile(this, "Vertical descent", 30f, R.id.dashDescent)
+        time = Tile(this, "Run time", 28f, R.id.dashTime)
+        max = Tile(this, "Max speed", 28f, R.id.dashMax)
+        avg = Tile(this, "Avg speed", 28f, R.id.dashAvg)
+        distance = Tile(this, "Distance", 28f, R.id.dashDistance)
+        elevation = Tile(this, "Elevation", 28f, R.id.dashElevation)
+        descent = Tile(this, "Vertical descent", 28f, R.id.dashDescent)
+        heading = Tile(this, "Heading", 28f, R.id.dashHeading)
+        accuracy = Tile(this, "GPS accuracy", 28f, R.id.dashAccuracy)
+        connection = Tile(this, "GPS connection", 28f, R.id.dashConnection)
+        connection.view.setOnClickListener { com.skigatehud.app.gps.GpsUi.showDialog(this) }
         fun gridRow(vararg tiles: Tile) = Style.hbox(this).apply {
             tiles.forEachIndexed { i, t -> addView(t.view, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) marginStart = gap() }) }
         }
         val grid = Style.vbox(this).apply {
             addView(gridRow(this@DashboardActivity.time, max, avg), LinearLayout.LayoutParams(-1, 0, 1f))
             addView(gridRow(distance, this@DashboardActivity.elevation, descent), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = gap() })
+            addView(gridRow(heading, accuracy, connection), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = gap() })
         }
         val main = Style.hbox(this).apply {
             gravity = Gravity.TOP
@@ -180,6 +189,39 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
     override fun onBackPressed() {
         if (hudOverlay != null) closeHud() else @Suppress("DEPRECATION") super.onBackPressed()
     }
+
+    /** Heading, accuracy and connection: each only from what the receiver actually reports. */
+    private fun renderGpsTiles(perm: Boolean, q: com.skigatehud.core.gps.GpsQualityReport, kmh: Double?) {
+        val fix = LocationHub.lastFix
+        val b = fix?.bearingDeg
+        when {
+            !perm || !q.usable || fix == null -> heading.set("--", "", "Needs a usable GPS fix", Style.Level.NONE)
+            kmh == null || kmh < HEADING_MIN_KMH -> heading.set("--", "", "Direction of travel: needs movement", Style.Level.NEUTRAL)
+            b == null -> heading.set("--", "", "Receiver reports no direction", Style.Level.NONE)
+            else -> heading.set(String.format(Locale.US, "%.0f°", b), compass(b), "GPS direction of travel (not where you face)", Style.Level.OK)
+        }
+        val acc = fix?.accuracyM
+        if (perm && fix != null && acc != null && q.level != GpsLevel.STALE) {
+            accuracy.set(String.format(Locale.US, "±%.0f", acc), "m", "68% radius · ${q.level.label.lowercase()}",
+                if (q.level == GpsLevel.GOOD) Style.Level.OK else if (q.usable) Style.Level.LIMITED else Style.Level.NONE)
+        } else accuracy.set("--", "m", if (fix != null) "Last fix too old" else "No satellite fix", Style.Level.NONE)
+
+        val d = LocationHub.diagnosis(this)
+        val sats = LocationHub.satellites
+        val value = when (d.cause) {
+            GpsCause.GOOD, GpsCause.FAIR -> "GPS"
+            GpsCause.POOR_ACCURACY -> "Weak"
+            GpsCause.SIGNAL_LOST -> "Lost"
+            GpsCause.APPROXIMATE_ONLY -> "Approx."
+            GpsCause.STARTING, GpsCause.WEAK_SIGNAL, GpsCause.NO_SATELLITES, GpsCause.NO_SATELLITE_DATA -> "Searching"
+            GpsCause.NO_PERMISSION, GpsCause.LOCATION_OFF, GpsCause.GPS_PROVIDER_OFF -> "Off"
+            GpsCause.NO_GNSS_HARDWARE -> "None"
+        }
+        val satText = sats?.let { "${it.used}/${it.visible} satellites" } ?: "no satellite data"
+        connection.set(value, "", "$satText · ${d.headline} · tap", com.skigatehud.app.gps.GpsUi.level(d))
+    }
+
+    private fun compass(b: Double) = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(((b + 22.5) % 360) / 45).toInt()]
 
     private fun onRecButton() {
         if (!LocationHub.hasPermission(this)) { Ui.requestLocation(this); return }
@@ -270,6 +312,8 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
             when { desc != null -> "From GPS altitude · estimate"; idle -> "Starts with the run"; else -> "Needs GPS altitude" },
             if (desc != null) Style.Level.LIMITED else Style.Level.NEUTRAL)
 
+        renderGpsTiles(perm, q, sp)
+
         // Course progress: estimated from the GPS position, never "gate passed".
         val prog = courseProgress(c, q.usable)
         progressBar.fraction = prog?.fraction
@@ -304,7 +348,8 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
         val hud = GlassesHudView.State(
             speed = speed.text.toString(), speedLevel = gpsLevel, timer = HudFormat.time(live.elapsedSeconds),
             recording = live.state == RecordingState.RECORDING, course = c?.name, progress = prog?.fraction,
-            gpsLevel = gpsLevel, gpsText = if (perm) "GPS ${q.level.label}" else "GPS OFF",
+            gateText = prog?.let { "≈ Gate ${it.gatesPassed.coerceAtLeast(1)}/${it.gateCount}" },
+            gpsLevel = gpsLevel, gpsText = when { !perm -> "GPS off"; q.level == GpsLevel.GOOD -> "GPS"; q.usable -> "GPS fair"; else -> "No GPS" },
         )
         hudOverlay?.state = hud
         hudPresentationView?.state = hud
@@ -382,5 +427,10 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
             live.maxSpeedMps * 3.6, q.level, q.accuracyM?.let { String.format(Locale.US, "%.1f", it) } ?: "-",
             f?.lat?.let { String.format(Locale.US, "%.6f", it) } ?: "-", f?.lon?.let { String.format(Locale.US, "%.6f", it) } ?: "-",
             live.pointCount))
+    }
+
+    companion object {
+        /** Below this GPS speed the receiver's direction of travel is noise. */
+        const val HEADING_MIN_KMH = 5.0
     }
 }

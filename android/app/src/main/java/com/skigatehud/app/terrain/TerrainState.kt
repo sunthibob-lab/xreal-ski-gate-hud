@@ -2,6 +2,8 @@ package com.skigatehud.app.terrain
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.ScrollView
 import android.widget.TextView
@@ -60,19 +62,29 @@ class TerrainState(private val activity: Activity, private val onChange: () -> U
      */
     fun bind(projection: LocalProjection, focus: Enu, halfSizeM: Double): Boolean {
         if (proj?.origin != projection.origin) {
-            proj = projection; ground = dem?.let { TerrainGround.of(it, projection) }; meshCenter = null
+            proj = projection; ground = dem?.let { TerrainGround.of(it, projection) }; meshCenter = null; mesh = null
         }
         val g = ground ?: run { if (mesh != null) mesh = null; return false }
         val c = meshCenter
         if (c != null && hypot(focus.east - c.east, focus.north - c.north) + halfSizeM <= meshHalf * 1.05 && halfSizeM >= meshHalf * 0.4) return false
+        // Built off the main thread (tens of thousands of DEM samples); the old mesh stays until then.
         val half = halfSizeM * 1.3
-        val t0 = System.nanoTime()
-        mesh = TerrainMesh.build(g, focus, half, maxCells = 160, minCellM = TileMath.metersPerPixel(projection.origin.lat, dem!!.zoom),
-            elevationOffsetM = g.referenceM)
         meshCenter = focus; meshHalf = half
-        Log.i("SkiGateHud", String.format(Locale.US, "terrain mesh %.0f m half-size, %d triangles, %.0f ms", half, mesh!!.triangleCount, (System.nanoTime() - t0) / 1e6))
+        val gen = ++generation
+        val minCell = TileMath.metersPerPixel(projection.origin.lat, g.dem.zoom)
+        builder.execute {
+            val t0 = System.nanoTime()
+            val m = TerrainMesh.build(g, focus, half, maxCells = 160, minCellM = minCell, elevationOffsetM = g.referenceM)
+            Log.i("SkiGateHud", String.format(Locale.US, "terrain mesh %.0f m half-size, %d triangles, %.0f ms", half, m.triangleCount, (System.nanoTime() - t0) / 1e6))
+            Handler(Looper.getMainLooper()).post {
+                if (gen != generation || activity.isDestroyed) return@post
+                mesh = m; onChange()
+            }
+        }
         return true
     }
+
+    private var generation = 0
 
     val status: String get() {
         val r = last
@@ -93,6 +105,8 @@ class TerrainState(private val activity: Activity, private val onChange: () -> U
     }
 
     companion object {
+        private val builder = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "terrain-mesh").apply { isDaemon = true } }
+
         fun showSources(a: Activity) {
             val body = TextView(a).apply {
                 val p = Style.dp(a, 20); setPadding(p, Style.dp(a, 8), p, p); textSize = 13f

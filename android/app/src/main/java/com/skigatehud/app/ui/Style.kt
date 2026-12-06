@@ -19,8 +19,9 @@ import com.skigatehud.core.gps.GpsLevel
  * The v3 design system: one dark palette, one type scale, a few components. Everything is
  * built in code so the screens stay consistent and need no XML layouts.
  *
- * Colour meaning is the same everywhere:
- *  green = working / measured, yellow = limited accuracy or estimate, red = unavailable.
+ * One race palette, used the same way everywhere:
+ *  red and blue = the gate colours (and red also "unavailable"), green = working / measured,
+ *  amber = limited accuracy or an estimate (its only use), greys for everything else.
  */
 object Style {
     val BG = Color.parseColor("#0B0E11")
@@ -30,12 +31,13 @@ object Style {
     val TEXT = Color.parseColor("#F4F6F8")
     val DIM = Color.parseColor("#9AA5AF")
     val FAINT = Color.parseColor("#5D6872")
-    val GREEN = Color.parseColor("#35E0A0")
-    val YELLOW = Color.parseColor("#FFD11A")
-    val RED = Color.parseColor("#FF4D3A")
-    val BLUE = Color.parseColor("#4C8DFF")
-    val GATE_RED = Color.parseColor("#FF1A14")
-    val GATE_BLUE = Color.parseColor("#1A6BFF")
+    val GREEN = Color.parseColor("#2FD38A")
+    /** Amber: "limited" / "estimate" only. */
+    val YELLOW = Color.parseColor("#FFB020")
+    val RED = Color.parseColor("#FF3B30")
+    val BLUE = Color.parseColor("#2F7BFF")
+    val GATE_RED = RED
+    val GATE_BLUE = BLUE
 
     /** Status of a value or a sensor. */
     enum class Level(val color: Int) { OK(GREEN), LIMITED(YELLOW), NONE(RED), NEUTRAL(DIM) }

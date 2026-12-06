@@ -4,7 +4,7 @@
     <string name="safety_title">Simulation only: stay stationary</string>
     <string name="safety_body">This is an experimental prototype that simulates a slalom course.\n\n• Use it indoors while seated or standing still.\n• Do NOT use it while skiing, walking, cycling or driving.\n• It cannot see real gates, terrain, snow or your position.\n\nThe display covers part of your view. Remove the glasses before moving.</string>
     <string name="safety_ack">I understand: stationary use</string>
-    <string name="safety_banner">INDOOR SIMULATION · STATIONARY USE ONLY</string>
+    <string name="safety_banner">INDOOR DEMO · SIMULATED COURSE, NOT YOUR HILL · STATIONARY USE ONLY</string>
     <string name="start">START</string>
     <string name="pause">PAUSE</string>
     <string name="resume">RESUME</string>
@@ -48,7 +48,7 @@ Stop to view the course.</string>
     <string name="map_attribution">Map © OpenStreetMap contributors</string>
 
     <!-- Camera course planner (prototype) -->
-    <string name="cam_title">CAMERA COURSE PLANNER · PROTOTYPE</string>
+    <string name="cam_title">LIVE CAMERA · COURSE PLANNER · for use on the slope, standing still. Indoors you will see your room.</string>
     <string name="cam_hint">Stand still. Tap the snow to add a gate, tap a gate to select it, drag to move it. Gates follow the camera when you turn, not when you walk.</string>
     <string name="cam_downhill">DOWNHILL = WHERE I POINT</string>
     <string name="cam_gates">GATES (COURSE ORDER)</string>
