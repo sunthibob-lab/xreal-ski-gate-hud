@@ -204,6 +204,12 @@ class RedesignSmokeTest {
         assertEquals((before + 10) % 360, a.course.bearingDeg!!, 0.2)
         a.moveGate(3, Enu(0.0, -60.0))
 
+        // Leaving with unsaved edits asks first instead of losing them.
+        a.findViewById<View>(R.id.navHome).performClick()
+        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing == true)
+        assertEquals(null, shadowOf(a).nextStartedActivity)
+        org.robolectric.shadows.ShadowDialog.getLatestDialog()?.dismiss()
+
         a.save("Editor course")
         val sel = Storage.selectedCourse(app)!!
         assertEquals("Editor course", sel.name)

@@ -225,9 +225,9 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(btnAdd, lp(6))
             addView(pair(btnDelete, small("Deselect", Style.Kind.QUIET) { select(-1) }), lp(6))
             addView(Style.caption(ctx, "Course direction"), lp(12))
-            addView(triple(small("⟲") { rotate(-5.0) }, directionText, small("⟳") { rotate(5.0) }), lp(6))
+            addView(triple(small("⟲") { rotate(-5.0) }.apply { textSize = 24f; contentDescription = "Turn course 5° left" }, directionText, small("⟳") { rotate(5.0) }.apply { textSize = 24f; contentDescription = "Turn course 5° right" }), lp(6))
             addView(Style.caption(ctx, "Hill steepness"), lp(12))
-            addView(triple(small("−") { changeSlope(-2.0) }, slopeText, small("+") { changeSlope(2.0) }), lp(6))
+            addView(triple(small("−") { changeSlope(-2.0) }.apply { textSize = 24f; contentDescription = "Less steep" }, slopeText, small("+") { changeSlope(2.0) }.apply { textSize = 24f; contentDescription = "Steeper" }), lp(6))
             addView(Style.caption(ctx, "View"), lp(12))
             addView(pair(btnPreview, small("Reset view") { stopPreview(); fitView() }), lp(6))
             addView(Style.caption(ctx, "Course file"), lp(12))
@@ -295,10 +295,11 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun fitView() {
         val pts = local.ifEmpty { listOf(Enu(0.0, 0.0)) }
         orbitCenter = GeoCameras.center(pts)
-        orbitDist = GeoCameras.fitDistance(pts, orbitCenter).coerceAtLeast(45.0)
-        // Look down the course (from uphill), so gate 1 is at the back and the course comes toward you.
-        orbitYaw = course.bearingDeg?.let { it + 180 } ?: 0.0
-        orbitPitch = 38.0
+        // The editor is wide: fitting the course across the screen needs less distance than the
+        // vertical fit. Seen from the side, the whole course and its slope are visible.
+        orbitDist = (GeoCameras.fitDistance(pts, orbitCenter) * 1.15).coerceAtLeast(40.0)
+        orbitYaw = course.bearingDeg?.let { it + 90 } ?: 0.0
+        orbitPitch = 32.0
     }
 
     private fun raised(p: CameraPose, eye: Enu, target: Enu): CameraPose {
@@ -489,6 +490,19 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             }
             .setNegativeButton("Cancel", null).show()
     }
+
+    /** Leaving with unsaved edits asks first: save, discard or stay. */
+    override fun beforeLeave(proceed: () -> Unit) {
+        if (!dirty) { proceed(); return }
+        AlertDialog.Builder(this).setTitle("Save changes to “${course.name}”?")
+            .setMessage("Your course edits are not saved yet.")
+            .setPositiveButton("Save") { _, _ -> save(); if (!dirty) proceed() }
+            .setNeutralButton("Discard") { _, _ -> dirty = false; proceed() }
+            .setNegativeButton("Stay", null).show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = beforeLeave { @Suppress("DEPRECATION") super.onBackPressed() }
 
     private fun confirmDiscard(then: () -> Unit) {
         if (!dirty) { then(); return }

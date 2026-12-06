@@ -24,11 +24,7 @@
 
     <!-- V2: real GPS tracking + geo course -->
     <string name="v2_safety_title">Read before use</string>
-    <string name="v2_safety_body">• Record runs with the device in a pocket and the screen off. Do not look at the display while skiing.
-• The gate course is virtual. The app does not guide you through real gates and must not be used for navigation or obstacle avoidance.
-• GPS positions are only accurate to several metres, so gates drawn from coordinates are approximate.
-• Use the 3D course view and the glasses only while standing still or after the run.
-• The XREAL Air 2 has no cameras: nothing is anchored to the real slope.</string>
+    <string name="v2_safety_body">• Record runs with the device in a pocket and the screen off. Do not look at the display while skiing.\n\n• The gate course is virtual. The app does not guide you through real gates and must not be used for navigation or obstacle avoidance.\n\n• GPS positions are only accurate to several metres, so gates drawn from coordinates are approximate.\n\n• Use the 3D course view and the glasses only while standing still or after the run.\n\n• The XREAL Air 2 has no cameras: nothing is anchored to the real slope.</string>
     <string name="v2_safety_ack">I understand</string>
 
     <string name="dash_start">Start run</string>

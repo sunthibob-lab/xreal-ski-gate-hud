@@ -89,7 +89,7 @@ abstract class SectionActivity : Activity() {
             addView(dot, FrameLayout.LayoutParams(Style.dp(context, 10), Style.dp(context, 10), Gravity.TOP or Gravity.END).apply {
                 topMargin = Style.dp(context, 8); marginEnd = Style.dp(context, 12)
             })
-            setOnClickListener { go(s) }
+            setOnClickListener { if (s != section) beforeLeave { go(s) } }
         }
     }
 
@@ -104,6 +104,9 @@ abstract class SectionActivity : Activity() {
         val st = LocationHub.recorder.state
         recDots[Section.LIVE]?.visibility = if (st == RecordingState.RECORDING || st == RecordingState.PAUSED) View.VISIBLE else View.GONE
     }
+
+    /** Called before leaving through the rail; a screen with unsaved work can ask first. */
+    open fun beforeLeave(proceed: () -> Unit) = proceed()
 
     /** Opens another section. */
     fun go(target: Section, extras: Intent.() -> Unit = {}) {

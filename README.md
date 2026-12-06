@@ -68,6 +68,22 @@ corner.
 * **Safety:** the HUD is for glances while standing, on the lift, or between runs. Don't watch it
   while skiing. The run records with the screen off in a pocket either way.
 
+### Checked on the emulator (v3.0.0 debug APK, Android 11, injected GPS)
+
+* **Home** showed GPS *Good ±5 m*, location *At your course* (≈24 m from the course line), the
+  selected course (14 gates, 325 m), the run count and the hill name typed in the dialog.
+* **Course Setup:** setting 19° gave *Elevation change ≈107 m (estimate from slope)*. Tapping
+  gate 8 selected it and dragging moved it (length 325 → 407 m). With the last injected fix
+  still moving at 9 m/s, the editor hid itself (*Course view hidden while moving*). It came back
+  after a stationary fix.
+* **Live Run:** a 20 s injected descent at 9 m/s showed 32 km/h *Measured · GPS Doppler*,
+  180 m, ≈41 m descent (45 m injected; drops under 5 m are filtered), *≈ gate 7 of 14 · 50 %*.
+  **Glasses HUD** opened as the corner block shown above.
+* **Run History:** the run saved with its hill. Personal bests, the chart and the two-run
+  comparison worked. It flagged *Different courses* because the older run had no course.
+* Not testable here: real GNSS reception, the Air 2 optics, and whether the Beam Pro exposes a
+  presentation display (the HUD falls back to mirror mode).
+
 ### Testing (stationary)
 
 All development and testing were done indoors, standing still. GPS movement was injected on the
