@@ -44,6 +44,12 @@ object Storage {
     fun listCourses(ctx: Context): List<File> =
         coursesDir(ctx).listFiles { f -> f.name.endsWith(".gpx") }.orEmpty().sortedBy { it.name.lowercase() }
 
+    /** Deletes a saved course file (and clears the Live Run selection if it was selected). */
+    fun deleteCourse(ctx: Context, file: File): Boolean {
+        if (selectedCourseFile(ctx)?.name == file.name) selectCourse(ctx, null)
+        return file.delete()
+    }
+
     fun loadCourse(file: File): GeoCourse? = runCatching { load(file).course }.getOrNull()
 
     fun selectedCourseFile(ctx: Context): File? =

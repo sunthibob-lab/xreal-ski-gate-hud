@@ -109,8 +109,8 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         GLES30.glUniformMatrix4fv(tView, 1, false, view, 0)
         GLES30.glUniform2f(tFog, frame.fogStart, frame.fogEnd)
         GLES30.glUniform1f(tOffset, mesh.elevationOffsetM)
-        // Contour every 10 m (bold every 50 m); on a big area every 25 m.
-        GLES30.glUniform1f(tContour, if (mesh.maxY - mesh.minY > 600f) 25f else 10f)
+        // Contour every 10 m (bold every 50 m); every 25 m on a big area, 5 m on a small hill.
+        GLES30.glUniform1f(tContour, when { mesh.maxY - mesh.minY > 600f -> 25f; mesh.maxY - mesh.minY < 150f -> 5f; else -> 10f })
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, terrainIndexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindVertexArray(0)
     }

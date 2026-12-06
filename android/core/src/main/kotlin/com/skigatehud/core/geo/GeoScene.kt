@@ -27,6 +27,29 @@ data class GeoOverlay(
     val viewerAccuracyM: Double? = null,
     /** Index of a gate to highlight (course editor), or -1. */
     val highlightGate: Int = -1,
+    /** Map lines: runs, lifts, the course line. */
+    val lines: List<MapLine> = emptyList(),
+    /** Start and finish markers (two-point courses) and the course direction there (degrees). */
+    val start: Enu? = null,
+    val finish: Enu? = null,
+    val startHeadingDeg: Double = 0.0,
+    val finishHeadingDeg: Double = 0.0,
+    /**
+     * Gate drawing scale: 1 = true size (27 mm poles, 1.8 m above the snow). The map enlarges gates
+     * when zoomed out so they stay visible; the UI says so.
+     */
+    val gateScale: Float = 1f,
+    /** Draw true-size racing gates (round poles, hinge, panel) instead of the classic boxes. */
+    val realisticGates: Boolean = false,
+)
+
+/** A line on the map: draped on the ground, or [elevatedM] above it (a lift cable). */
+data class MapLine(
+    val points: List<Enu>,
+    val color: FloatArray,
+    val widthM: Float = 1.5f,
+    val intensity: Float = 0.9f,
+    val elevatedM: Double = 0.0,
 )
 
 /**
@@ -36,6 +59,8 @@ data class GeoOverlay(
  */
 object GeoSceneBuilder {
     const val EYE_HEIGHT = 1.7f
+    /** Racing pole height above the snow, metres. */
+    const val POLE_M = 1.8f
 
     fun build(
         course: GeoCourse, projection: LocalProjection, camera: CameraPose,
@@ -51,12 +76,17 @@ object GeoSceneBuilder {
         addNorthArrow(boxes, local.firstOrNull() ?: overlay.viewer ?: Enu(0.0, 0.0))
 
         val pulse = (0.85 + 0.15 * sin(animTimeSeconds * 2 * PI * 1.2)).toFloat()
+        val lifted = ArrayList<BoxItem>()
+        for (l in overlay.lines) if (l.elevatedM > 0) addCable(lifted, l, hill) else addGroundLine(boxes, l)
+        overlay.start?.let { addStartFinish(boxes, it, overlay.startHeadingDeg * PI / 180, overlay.gateScale, finish = false) }
+        overlay.finish?.let { addStartFinish(boxes, it, overlay.finishHeadingDeg * PI / 180, overlay.gateScale, finish = true) }
         course.gates.forEachIndexed { i, g ->
             val e = local[i]
             val dir = course.directionDeg(i) * PI / 180.0
             val color = SceneStyle.colorOf(g.color)
             val hi = i == overlay.highlightGate
-            addGate(boxes, e, dir, g.widthM, color, if (hi) pulse else 0.85f)
+            if (overlay.realisticGates) addRacingGate(boxes, e, dir, g.widthM, color, if (hi) pulse else 0.9f, overlay.gateScale)
+            else addGate(boxes, e, dir, g.widthM, color, if (hi) pulse else 0.85f)
             if (hi) boxes += BoxItem(LocalProjection.sceneX(e), SceneStyle.POLE_HEIGHT + 0.25f, LocalProjection.sceneZ(e),
                 g.widthM.toFloat() + 0.4f, 0.12f, 0.12f, 0.95f, 0.95f, 0.95f, 1f, yawRad = (-dir).toFloat())
         }
@@ -67,7 +97,7 @@ object GeoSceneBuilder {
             overlay.viewerAccuracyM?.let { addRing(boxes, v, it) }
         }
         val flat = hill is HillModel && hill.source == HillSource.NONE
-        val placed = if (flat) boxes else boxes.map { onHill(it, hill) }
+        val placed = (if (flat) boxes else boxes.map { onHill(it, hill) }) + lifted
         return SceneFrame(camera, placed, fogStart = fogEnd * 0.55f, fogEnd = fogEnd, far = fogEnd * 1.3f, fovYDeg = fovYDeg,
             terrain = terrain)
     }
@@ -85,6 +115,88 @@ object GeoSceneBuilder {
         }
         out += BoxItem(cx, ph - pan / 2 - 0.05f, cz, (widthM - t).toFloat(), pan, 0.04f,
             color[0], color[1], color[2], intensity * 0.9f, yaw)
+    }
+
+    /**
+     * A racing gate as on a real hill: two round poles (27 mm, here an octagon of two boxes) 1.8 m
+     * above the snow with a dark hinge just above the snow, and a 0.75 × 0.5 m panel between them
+     * (giant-slalom style). [scale] enlarges everything for zoomed-out map views.
+     */
+    private fun addRacingGate(out: MutableList<BoxItem>, e: Enu, dirRad: Double, widthM: Double, color: FloatArray, intensity: Float, scale: Float) {
+        val rx = cos(dirRad); val rz = sin(dirRad)
+        val sc = scale.coerceIn(1f, 30f)
+        val half = maxOf(widthM / 2, 0.4 * sc)
+        val cx = LocalProjection.sceneX(e); val cz = LocalProjection.sceneZ(e)
+        val t = 0.03f * sc * 1.6f; val ph = POLE_M * minOf(sc, 4f)
+        val yaw = (-dirRad).toFloat()
+        val hinge = floatArrayOf(0.12f, 0.12f, 0.13f)
+        for (side in doubleArrayOf(-1.0, 1.0)) {
+            val px = (cx + side * half * rx).toFloat(); val pz = (cz + side * half * rz).toFloat()
+            for (k in 0..1) out += BoxItem(px, ph / 2, pz, t, ph, t, color[0], color[1], color[2], intensity, yaw + k * (PI / 4).toFloat())
+            out += BoxItem(px, 0.22f * minOf(sc, 4f), pz, t * 1.35f, 0.09f * minOf(sc, 4f), t * 1.35f, hinge[0], hinge[1], hinge[2], 1f, yaw)
+            out += BoxItem(px, ph + 0.02f, pz, t * 1.1f, 0.04f * minOf(sc, 4f), t * 1.1f, 0.9f, 0.9f, 0.9f, intensity, yaw)
+        }
+        val panW = (2 * half - t).toFloat(); val panH = 0.5f * minOf(sc, 4f)
+        out += BoxItem(cx, ph - panH / 2 - 0.05f * minOf(sc, 4f), cz, panW, panH, 0.02f * sc, color[0], color[1], color[2], intensity * 0.95f, yaw)
+        // White stripe along the panel's top edge, like the sponsor margin on real panels.
+        out += BoxItem(cx, ph - 0.07f * minOf(sc, 4f), cz, panW, 0.05f * minOf(sc, 4f), 0.025f * sc, 0.95f, 0.95f, 0.95f, intensity * 0.9f, yaw)
+    }
+
+    /** Start (green) or finish (yellow, chequered banner) arch across the course line. */
+    private fun addStartFinish(out: MutableList<BoxItem>, e: Enu, dirRad: Double, scale: Float, finish: Boolean) {
+        val sc = scale.coerceIn(1f, 6f)
+        val rx = cos(dirRad); val rz = sin(dirRad)
+        val half = 3.0 * sc; val h = 3.0f * sc; val t = 0.12f * sc
+        val cx = LocalProjection.sceneX(e); val cz = LocalProjection.sceneZ(e)
+        val yaw = (-dirRad).toFloat()
+        val c = if (finish) SceneStyle.FINISH_BANNER else floatArrayOf(0.18f, 0.83f, 0.54f)
+        for (side in doubleArrayOf(-1.0, 1.0))
+            out += BoxItem((cx + side * half * rx).toFloat(), h / 2, (cz + side * half * rz).toFloat(), t, h, t, 0.92f, 0.92f, 0.92f, 1f, yaw)
+        val n = if (finish) 8 else 1
+        val w = (2 * half / n).toFloat()
+        for (k in 0 until n) {
+            val off = -half + w * (k + 0.5)
+            val col = if (finish && k % 2 == 1) floatArrayOf(0.08f, 0.08f, 0.08f) else c
+            out += BoxItem((cx + off * rx).toFloat(), h - 0.35f * sc, (cz + off * rz).toFloat(), w, 0.6f * sc, 0.05f * sc, col[0], col[1], col[2], 1f, yaw)
+        }
+        // Line on the snow between the posts.
+        out += BoxItem(cx, 0.02f, cz, (2 * half).toFloat(), 0.04f, 0.3f * sc, c[0], c[1], c[2], 0.9f, yaw)
+    }
+
+    /** A line draped on the ground: short segments that [onHill] lays onto the slope. */
+    private fun addGroundLine(out: MutableList<BoxItem>, l: MapLine) {
+        val pts = Polyline.resample(l.points, 6.0)
+        for ((a, b) in pts.zipWithNext()) {
+            val dx = b.east - a.east; val dn = b.north - a.north
+            val len = hypot(dx, dn)
+            if (len < 0.05) continue
+            out += BoxItem(((a.east + b.east) / 2).toFloat(), 0.03f, (-(a.north + b.north) / 2).toFloat(),
+                (len + l.widthM * 0.3).toFloat(), 0.05f, l.widthM, l.color[0], l.color[1], l.color[2], l.intensity, yawRad = atan2(dn, dx).toFloat())
+        }
+    }
+
+    /**
+     * A lift: a straight cable [MapLine.elevatedM] above the ground at each end, with a tower at
+     * every mapped node. Placed in absolute heights (these boxes skip [onHill]).
+     */
+    private fun addCable(out: MutableList<BoxItem>, l: MapLine, hill: Ground) {
+        val hs = l.points.map { hill.heightAt(it) ?: 0.0 }
+        val lift = if (hill.isTerrain) 0.15 else 0.0
+        for (i in 0 until l.points.size - 1) {
+            val a = l.points[i]; val b = l.points[i + 1]
+            val ya = hs[i] + l.elevatedM; val yb = hs[i + 1] + l.elevatedM
+            val dx = b.east - a.east; val dn = b.north - a.north
+            val len = hypot(dx, dn)
+            if (len < 0.1) continue
+            val tilt = kotlin.math.atan((yb - ya) / len)
+            out += BoxItem(((a.east + b.east) / 2).toFloat(), ((ya + yb) / 2 + lift).toFloat(), (-(a.north + b.north) / 2).toFloat(),
+                (len / cos(tilt)).toFloat(), l.widthM, l.widthM, l.color[0], l.color[1], l.color[2], l.intensity,
+                yawRad = atan2(dn, dx).toFloat(), tiltRad = tilt.toFloat())
+        }
+        l.points.forEachIndexed { i, p ->
+            val h = l.elevatedM.toFloat()
+            out += BoxItem(p.east.toFloat(), (hs[i] + lift + h / 2).toFloat(), (-p.north).toFloat(), 0.6f, h, 0.6f, 0.55f, 0.58f, 0.62f, 0.9f)
+        }
     }
 
     /** Faint 10 m reference grid around everything visible: shows scale, not terrain. */

@@ -8,6 +8,7 @@ import android.util.Log
 import android.widget.ScrollView
 import android.widget.TextView
 import com.skigatehud.app.ui.Style
+import com.skigatehud.core.geo.BuckHill
 import com.skigatehud.core.geo.Dem
 import com.skigatehud.core.geo.Enu
 import com.skigatehud.core.geo.GeoPoint
@@ -24,7 +25,7 @@ import kotlin.math.hypot
  * for the screen's projection and a [TerrainMesh] around its focus. [status] always says in words
  * whether real terrain is shown, and if not, why.
  */
-class TerrainState(private val activity: Activity, private val onChange: () -> Unit) {
+class TerrainState(private val activity: Activity, private val maxCells: Int = 160, private val onChange: () -> Unit) {
     var dem: Dem? = null; private set
     var ground: TerrainGround? = null; private set
     /** Read from the GL thread: replaced, never mutated. */
@@ -74,7 +75,7 @@ class TerrainState(private val activity: Activity, private val onChange: () -> U
         val minCell = TileMath.metersPerPixel(projection.origin.lat, g.dem.zoom)
         builder.execute {
             val t0 = System.nanoTime()
-            val m = TerrainMesh.build(g, focus, half, maxCells = 160, minCellM = minCell, elevationOffsetM = g.referenceM)
+            val m = TerrainMesh.build(g, focus, half, maxCells = maxCells, minCellM = minCell, elevationOffsetM = g.referenceM)
             Log.i("SkiGateHud", String.format(Locale.US, "terrain mesh %.0f m half-size, %d triangles, %.0f ms", half, m.triangleCount, (System.nanoTime() - t0) / 1e6))
             Handler(Looper.getMainLooper()).post {
                 if (gen != generation || activity.isDestroyed) return@post
@@ -91,7 +92,7 @@ class TerrainState(private val activity: Activity, private val onChange: () -> U
         return when {
             loading && ground == null -> "Loading terrain…"
             ground != null && r != null && !r.complete -> "Real terrain, partly loaded (${r.loaded}/${r.wanted} tiles: ${r.error ?: "missing"})"
-            ground != null -> "Real terrain · AWS Terrain Tiles · " + ground!!.resolutionText()
+            ground != null -> "Real terrain · ${r?.source ?: "AWS Terrain Tiles"} · " + ground!!.resolutionText()
             r == null -> "Terrain not loaded"
             r.dem != null -> "Terrain loaded, but not around this course"
             else -> "Terrain not loaded (${r.error ?: "unknown"}) · flat plane shown, estimated"
@@ -110,7 +111,7 @@ class TerrainState(private val activity: Activity, private val onChange: () -> U
         fun showSources(a: Activity) {
             val body = TextView(a).apply {
                 val p = Style.dp(a, 20); setPadding(p, Style.dp(a, 8), p, p); textSize = 13f
-                text = TerrainRepository.ATTRIBUTION
+                text = BuckHill.ATTRIBUTION + "\n\n" + TerrainRepository.ATTRIBUTION
             }
             AlertDialog.Builder(a).setTitle("Terrain data sources").setView(ScrollView(a).apply { addView(body) })
                 .setPositiveButton("Close", null).show()

@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.skigatehud.core.geo.BuckHill
 import com.skigatehud.core.geo.Dem
 import com.skigatehud.core.geo.DemTile
 import com.skigatehud.core.geo.Geo
@@ -39,13 +40,17 @@ object TerrainRepository {
         val failed: Int,
         /** Last error in words, e.g. "no internet connection"; null when everything loaded. */
         val error: String?,
+        /** Where the elevations came from, in words. */
+        val source: String = "AWS Terrain Tiles",
+        /** True for the built-in Buck Hill lidar tiles. */
+        val builtIn: Boolean = false,
     ) {
         val loaded get() = fromCache + downloaded
         val complete get() = wanted > 0 && loaded == wanted
     }
 
-    private val memory = object : LinkedHashMap<TileId, DemTile>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TileId, DemTile>?) = size > 48
+    private val memory = object : LinkedHashMap<TileId, DemTile>(96, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TileId, DemTile>?) = size > 72
     }
     private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "terrain").apply { isDaemon = true } }
 
@@ -55,10 +60,13 @@ object TerrainRepository {
     /** z15 (~3 m pixels) for a ski run, z14 for a wider area. */
     fun zoomFor(radiusM: Double) = if (radiusM <= 900) Terrarium.MAX_ZOOM else 14
 
-    fun tilesFor(center: GeoPoint, radiusM: Double, zoom: Int = zoomFor(radiusM)): List<TileId> {
+    /** Tests can switch the built-in Buck Hill tiles off to exercise the download path. */
+    @Volatile var useBuiltIn = true
+
+    fun tilesFor(center: GeoPoint, radiusM: Double, zoom: Int = zoomFor(radiusM), maxTiles: Int = MAX_TILES): List<TileId> {
         val sw = Geo.destination(Geo.destination(center, 180.0, radiusM), 270.0, radiusM)
         val ne = Geo.destination(Geo.destination(center, 0.0, radiusM), 90.0, radiusM)
-        return TileMath.tilesCovering(sw, ne, zoom).take(MAX_TILES)
+        return TileMath.tilesCovering(sw, ne, zoom).take(maxTiles)
     }
 
     fun cacheFile(ctx: Context, t: TileId) = File(ctx.filesDir, "terrain/${t.z}/${t.x}/${t.y}.png")
@@ -78,8 +86,32 @@ object TerrainRepository {
         }
     }
 
+    /**
+     * Loads the built-in Buck Hill lidar tiles (zoom 17, from the APK's assets) covering the area.
+     * Tiles outside the built-in area are reported as missing, never filled in.
+     */
+    fun loadBuiltIn(ctx: Context, center: GeoPoint, radiusM: Double): Result {
+        val ids = tilesFor(center, radiusM, BuckHill.ZOOM, maxTiles = 64)
+        val tiles = ArrayList<DemTile>()
+        var failed = 0
+        for (id in ids) {
+            val mem = synchronized(memory) { memory[id] }
+            if (mem != null) { tiles += mem; continue }
+            val t = if (BuckHill.hasTile(id)) runCatching {
+                ctx.assets.open("${BuckHill.ASSET_DIR}/${id.z}/${id.x}/${id.y}.png").use { decode(id, it.readBytes()) }
+            }.getOrNull() else null
+            if (t == null) { failed++; continue }
+            synchronized(memory) { memory[id] = t }
+            tiles += t
+        }
+        Log.i(TAG, "terrain built-in Buck Hill z${BuckHill.ZOOM} wanted=${ids.size} loaded=${tiles.size} outside=$failed")
+        return Result(if (tiles.isEmpty()) null else Dem(BuckHill.ZOOM, tiles), BuckHill.ZOOM, ids.size, tiles.size, 0, failed,
+            if (failed > 0) "outside the built-in Buck Hill area" else null, BuckHill.SOURCE_SHORT, builtIn = true)
+    }
+
     /** Loads cached tiles and (if [download]) fetches the missing ones. Call off the main thread. */
     fun loadBlocking(ctx: Context, center: GeoPoint, radiusM: Double, download: Boolean): Result {
+        if (useBuiltIn && BuckHill.covers(center, radiusM)) return loadBuiltIn(ctx, center, radiusM)
         val zoom = zoomFor(radiusM)
         val ids = tilesFor(center, radiusM, zoom)
         val tiles = ArrayList<DemTile>()

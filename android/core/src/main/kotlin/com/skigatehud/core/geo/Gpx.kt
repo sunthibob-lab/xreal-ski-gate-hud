@@ -52,10 +52,32 @@ object Gpx {
             append("<sgh:kind>course</sgh:kind>")
             course.hill?.let { append("<sgh:hill>${esc(it)}</sgh:hill>") }
             course.slopeDeg?.let { append("<sgh:slope>${num(it, 1)}</sgh:slope>") }
+            if (course.firstBlue) append("<sgh:firstBlue>true</sgh:firstBlue>")
+            course.start?.let { append(point("start", it)) }
+            course.finish?.let { append(point("finish", it)) }
         })
         waypoints(sb, course)
+        if (course.route.size >= 2) {
+            sb.append("  <rte><name>Course line</name>\n")
+            for (p in course.route) {
+                sb.append("    <rtept lat=\"${num(p.lat, 7)}\" lon=\"${num(p.lon, 7)}\">")
+                p.altM?.let { sb.append("<ele>${num(it, 1)}</ele>") }
+                sb.append("</rtept>\n")
+            }
+            sb.append("  </rte>\n")
+        }
         sb.append("</gpx>\n")
         return sb.toString()
+    }
+
+    private fun point(tag: String, p: GeoPoint) =
+        "<sgh:$tag lat=\"${num(p.lat, 7)}\" lon=\"${num(p.lon, 7)}\"" + (p.altM?.let { " ele=\"${num(it, 1)}\"" } ?: "") + "/>"
+
+    private fun readPoint(ext: Element?, tag: String): GeoPoint? {
+        val e = ext?.let { children(it, tag).firstOrNull() } ?: return null
+        val lat = e.getAttribute("lat").toDoubleOrNull() ?: return null
+        val lon = e.getAttribute("lon").toDoubleOrNull() ?: return null
+        return GeoPoint(lat, lon, e.getAttribute("ele").toDoubleOrNull())
     }
 
     fun writeRun(run: RecordedRun, course: GeoCourse? = null): String {
@@ -123,6 +145,13 @@ object Gpx {
             },
             hill = metaExt?.let { text(it, "hill") },
             slopeDeg = metaExt?.let { text(it, "slope") }?.toDoubleOrNull()?.takeIf { it in 0.0..60.0 },
+            start = readPoint(metaExt, "start"),
+            finish = readPoint(metaExt, "finish"),
+            route = children(root, "rte").firstOrNull()?.let { r -> children(r, "rtept").mapNotNull { p ->
+                val lat = p.getAttribute("lat").toDoubleOrNull(); val lon = p.getAttribute("lon").toDoubleOrNull()
+                if (lat == null || lon == null) null else GeoPoint(lat, lon, text(p, "ele")?.toDoubleOrNull())
+            } }.orEmpty(),
+            firstBlue = metaExt?.let { text(it, "firstBlue") } == "true",
         ).normalized()
 
         val points = ArrayList<TrackPoint>()

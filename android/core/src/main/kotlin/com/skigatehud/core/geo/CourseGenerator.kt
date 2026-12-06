@@ -80,6 +80,62 @@ object CourseGenerator {
         return Result(GeoCourse(name, gates), start, finish, len, spacing, half * 2, drop, se, fe, warnings)
     }
 
+    /** Settings for [alongRoute]. Exactly one of [gateCount] / [spacingM] decides the gate count. */
+    data class Settings(
+        val gateCount: Int? = 12,
+        val spacingM: Double? = null,
+        /** Total swing: gates alternate [courseWidthM]/2 left and right of the course line. */
+        val courseWidthM: Double = 8.0,
+        val gateWidthM: Double = GeoGate.DEFAULT_WIDTH_M,
+        /** Gate 1 blue instead of red. */
+        val firstBlue: Boolean = false,
+        /** Gate 1 on the right of the line (looking down the course) instead of the left. */
+        val firstRight: Boolean = false,
+    )
+
+    /**
+     * Gates along a [route] (local metres, start first, e.g. from [SlopeRouter]): evenly spaced by
+     * distance along the line, each offset sideways from the line's local direction, so the course
+     * bends with the slope instead of cutting straight across it. Elevations from [terrain] only.
+     */
+    fun alongRoute(route: SlopeRouter.Route, projection: LocalProjection, settings: Settings, terrain: TerrainGround?,
+                   name: String = "Generated course"): Result {
+        val pts = route.points
+        val len = route.lengthM
+        val n = when {
+            settings.spacingM != null -> countFor(len, settings.spacingM)
+            else -> (settings.gateCount ?: 12).coerceIn(MIN_GATES, GeoCourse.MAX_GATES)
+        }
+        val spacing = len / (n + 1)
+        val half = settings.courseWidthM.coerceIn(0.0, 40.0) / 2
+        fun elev(e: Enu) = terrain?.elevationAt(e)
+        val gates = (0 until n).map { i ->
+            val (c, dir) = Polyline.at(pts, spacing * (i + 1))
+            val left = if ((i % 2 == 0) != settings.firstRight) 1.0 else -1.0
+            // Left of travel direction (de, dn) is (-dn, de).
+            val e = Enu(c.east - dir.second * half * left, c.north + dir.first * half * left)
+            val red = (i % 2 == 0) != settings.firstBlue
+            GeoGate(projection.toGeo(e).copy(altM = elev(e)), if (red) GateColor.RED else GateColor.BLUE, settings.gateWidthM)
+        }
+        val startE = pts.first(); val finishE = pts.last()
+        val se = elev(startE); val fe = elev(finishE)
+        val drop = if (se != null && fe != null) se - fe else null
+        val start = projection.toGeo(startE).copy(altM = se); val finish = projection.toGeo(finishE).copy(altM = fe)
+        val warnings = buildList {
+            if (len < 30) add(String.format(java.util.Locale.US, "Start and finish are only %.0f m apart.", len))
+            if (spacing < 8) add(String.format(java.util.Locale.US, "Gates are only %.0f m apart: very tight for slalom.", spacing))
+            if (spacing > 45) add(String.format(java.util.Locale.US, "Gates are %.0f m apart: more like super-G than slalom.", spacing))
+            if (drop != null && drop < 0) add(String.format(java.util.Locale.US, "The finish is %.0f m higher than the start.", -drop))
+            if (!route.followsTerrain) add(route.note)
+            if (terrain == null) add("No terrain data: elevations unknown.")
+            else if (gates.any { it.point.altM == null }) add("Some gates are outside the loaded terrain: their elevation is unknown.")
+            if (half * 2 > spacing * 1.5) add("Course width is large for the gate spacing: very sharp turns.")
+        }
+        val course = GeoCourse(name, gates, start = start, finish = finish,
+            route = pts.map { projection.toGeo(it).copy(altM = elev(it)) }, firstBlue = settings.firstBlue)
+        return Result(course, start, finish, len, spacing, half * 2, drop, se, fe, warnings)
+    }
+
     /** Gate count the [bySpacing] rule would give, for live display next to the spacing control. */
     fun countFor(lengthM: Double, spacingM: Double): Int = (floor(lengthM / spacingM.coerceIn(MIN_SPACING_M, MAX_SPACING_M)).toInt() - 1)
         .coerceIn(MIN_GATES, GeoCourse.MAX_GATES)

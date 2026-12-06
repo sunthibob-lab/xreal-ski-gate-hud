@@ -20,12 +20,28 @@ data class GeoCourse(
     val hill: String? = null,
     /** Hill steepness set by the user in the course editor (an estimate, not a measurement). */
     val slopeDeg: Double? = null,
+    /** Start and finish chosen on the map (two-point course creation), or null. */
+    val start: GeoPoint? = null,
+    val finish: GeoPoint? = null,
+    /** Course line the gates were generated along (start to finish), or empty. */
+    val route: List<GeoPoint> = emptyList(),
+    /** Colour order: gate 1 blue (true) or red (false, the default). */
+    val firstBlue: Boolean = false,
 ) {
 
-    /** Same course with colours re-alternated (RED first). */
-    fun normalized(): GeoCourse = copy(gates = gates.mapIndexed { i, g ->
-        g.copy(color = if (i % 2 == 0) GateColor.RED else GateColor.BLUE)
-    })
+    /** Colour of gate [i] in this course's alternation. */
+    fun colorAt(i: Int): GateColor = if ((i % 2 == 0) != firstBlue) GateColor.RED else GateColor.BLUE
+
+    /** Same course with colours re-alternated (RED first unless [firstBlue]). */
+    fun normalized(): GeoCourse = copy(gates = gates.mapIndexed { i, g -> g.copy(color = colorAt(i)) })
+
+    /** Gate inserted at position [i] (0 = before gate 1); colours re-alternated. */
+    fun withGateAt(i: Int, point: GeoPoint, widthM: Double = GeoGate.DEFAULT_WIDTH_M): GeoCourse =
+        copy(gates = gates.toMutableList().apply { add(i.coerceIn(0, size), GeoGate(point, GateColor.RED, widthM)) }).normalized()
+
+    /** Gate [i] moved to [point] with a terrain elevation (or none). */
+    fun movedGate(i: Int, point: GeoPoint, altM: Double?): GeoCourse =
+        if (i in gates.indices) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.copy(point = point.copy(altM = altM)) else g }) else this
 
     fun withGate(point: GeoPoint, widthM: Double = GeoGate.DEFAULT_WIDTH_M): GeoCourse =
         copy(gates = gates + GeoGate(point, GateColor.RED, widthM)).normalized()

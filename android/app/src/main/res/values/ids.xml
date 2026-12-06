@@ -2,6 +2,14 @@
 <resources>
     <item name="navHome" type="id" />
     <item name="navCourse" type="id" />
+    <item name="navMap" type="id" />
+    <item name="btnMapReset" type="id" />
+    <item name="btnMapStart" type="id" />
+    <item name="btnMapFinish" type="id" />
+    <item name="btnMapGenerate" type="id" />
+    <item name="btnMapSave" type="id" />
+    <item name="btnMapDownload" type="id" />
+    <item name="btnHillMap" type="id" />
     <item name="navLive" type="id" />
     <item name="navHistory" type="id" />
     <item name="btnQuickStart" type="id" />

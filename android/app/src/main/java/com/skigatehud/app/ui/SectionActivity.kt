@@ -27,7 +27,8 @@ abstract class SectionActivity : Activity() {
 
     enum class Section(val label: String, val icon: Int, val navId: Int, val cls: Class<out Activity>) {
         HOME("Home", R.drawable.ic_nav_home, R.id.navHome, HomeActivity::class.java),
-        COURSE("Course\nSetup", R.drawable.ic_nav_course, R.id.navCourse, CourseSetupActivity::class.java),
+        MAP("Hill Map", R.drawable.ic_nav_map, R.id.navMap, com.skigatehud.app.map.HillMapActivity::class.java),
+        COURSE("Gate\nEditor", R.drawable.ic_nav_course, R.id.navCourse, CourseSetupActivity::class.java),
         LIVE("Live Run", R.drawable.ic_nav_live, R.id.navLive, DashboardActivity::class.java),
         HISTORY("Run\nHistory", R.drawable.ic_nav_history, R.id.navHistory, RunsActivity::class.java),
     }

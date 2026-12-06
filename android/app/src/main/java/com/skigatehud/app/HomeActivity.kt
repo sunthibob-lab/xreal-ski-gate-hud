@@ -82,10 +82,12 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         }
 
         quick = Style.button(this, "Quick Start Run", R.drawable.ic_play, Style.Kind.PRIMARY, 72) { quickStart() }.apply { id = R.id.btnQuickStart }
-        val setup = Style.button(this, "Course Setup", R.drawable.ic_nav_course, Style.Kind.SECONDARY, 72) { go(Section.COURSE) }.apply { id = R.id.btnCourseSetup }
+        val map = Style.button(this, "Buck Hill map", R.drawable.ic_nav_map, Style.Kind.SECONDARY, 72) { go(Section.MAP) }.apply { id = R.id.btnHillMap }
+        val setup = Style.button(this, "Gate Editor", R.drawable.ic_nav_course, Style.Kind.SECONDARY, 72) { go(Section.COURSE) }.apply { id = R.id.btnCourseSetup }
         val actions = Style.hbox(this).apply {
-            addView(quick, LinearLayout.LayoutParams(0, -2, 1.3f))
-            addView(setup, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 12) })
+            addView(quick, LinearLayout.LayoutParams(0, -2, 1.2f))
+            addView(map, LinearLayout.LayoutParams(0, -2, 1.1f).apply { marginStart = Style.dp(ctx, 12) })
+            addView(setup, LinearLayout.LayoutParams(0, -2, 0.9f).apply { marginStart = Style.dp(ctx, 12) })
         }
 
         fun tool(label: String, id: Int, onClick: () -> Unit) = Style.button(this, label, null, Style.Kind.QUIET, 48) { onClick() }.apply {

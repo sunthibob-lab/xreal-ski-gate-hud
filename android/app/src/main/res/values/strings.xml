@@ -60,4 +60,6 @@ Stop to view the course.</string>
     <!-- v3 redesign -->
     <string name="v3_footer">Records with the screen off · don\'t look at the display while skiing · gates are virtual, not for navigation</string>
     <string name="editor_disclaimer">Virtual gates on a simple hill model (a flat plane, no terrain data). Positions are GPS coordinates, accurate to a few metres. Plan while standing still.</string>
+    <string name="map_disclaimer">Virtual course planning on a map. Gates exist only in this app: GPS (± metres) is never precise enough to place real gates or find them while moving. Keep testing stationary, never use the display while skiing, and set up a real course only with the ski area\'s permission.</string>
+    <string name="preview_explain">Poles are placed from your GPS position, the compass and the terrain heights. Nothing in the camera image is tracked, so they are not anchored to the snow and can be several metres off. Use it standing still, to get a feel for the layout.</string>
 </resources>
