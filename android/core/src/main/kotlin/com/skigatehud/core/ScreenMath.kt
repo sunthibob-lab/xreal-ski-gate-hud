@@ -52,4 +52,33 @@ class ScreenMath(private val camera: CameraPose, private val fovYDeg: Float, pri
         if (t <= 0 || t > maxDist) return null
         return (camera.eyeX + t * d[0]) to (camera.eyeZ + t * d[2])
     }
+
+    /**
+     * Where the ray through ([sx], [sy]) first meets the ground y = [height](x, z), as (x, z):
+     * marches along the ray, then refines by bisection. Null for the sky, beyond [maxDist], or
+     * where the height is unknown along the way.
+     */
+    fun hitGround(sx: Float, sy: Float, maxDist: Double = 5000.0, height: (x: Double, z: Double) -> Double?): Pair<Double, Double>? {
+        val d = ray(sx, sy)
+        fun above(t: Double): Boolean? {
+            val x = camera.eyeX + t * d[0]; val z = camera.eyeZ + t * d[2]
+            val g = height(x, z) ?: return null
+            return camera.eyeY + t * d[1] > g
+        }
+        var prev = 0.0
+        var t = 0.5
+        while (t <= maxDist) {
+            when (above(t)) {
+                false -> {
+                    var lo = prev; var hi = t
+                    repeat(30) { val m = (lo + hi) / 2; if (above(m) == false) hi = m else lo = m }
+                    return (camera.eyeX + hi * d[0]) to (camera.eyeZ + hi * d[2])
+                }
+                else -> Unit // above ground, or no data yet (the camera may be outside the terrain)
+            }
+            prev = t
+            t += kotlin.math.max(0.5, t * 0.01)
+        }
+        return null
+    }
 }

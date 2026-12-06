@@ -54,7 +54,16 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
     private class SceneInput(
         val course: GeoCourse, val proj: LocalProjection, val camera: CameraPose,
         val overlay: GeoOverlay, val fogEnd: Float, val fov: Float, val hidden: Boolean,
+        val ground: com.skigatehud.core.geo.Ground, val mesh: com.skigatehud.core.geo.TerrainMesh?,
     )
+
+    private val terrain: com.skigatehud.app.terrain.TerrainState = com.skigatehud.app.terrain.TerrainState(this) { onTerrainChanged() }
+
+    private fun onTerrainChanged() {
+        bindTerrain()
+        if (::terrainText.isInitialized) { terrainText.text = terrain.status; terrainText.setTextColor(terrain.level.color) }
+    }
+    private lateinit var terrainText: TextView
 
     @Volatile private var input: SceneInput? = null
     private lateinit var glView: CourseGLView
@@ -107,6 +116,25 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
         val center = GeoCameras.center(all.ifEmpty { listOf(Enu(0.0, 0.0)) })
         orbitDist = GeoCameras.fitDistance(all, center)
         if (course.gates.size >= 2) lookHeading = course.directionDeg(0)
+        val r = all.maxOfOrNull { kotlin.math.hypot(it.east - center.east, it.north - center.north) } ?: 0.0
+        terrain.request(proj.toGeo(center), maxOf(700.0, r + 400.0))
+        bindTerrain()
+    }
+
+    private fun bindTerrain() {
+        val all = local + (replay?.samples?.map { it.pos } ?: emptyList())
+        val c = GeoCameras.center(all.ifEmpty { listOf(Enu(0.0, 0.0)) })
+        val r = all.maxOfOrNull { kotlin.math.hypot(it.east - c.east, it.north - c.north) } ?: 0.0
+        terrain.bind(proj, c, maxOf(350.0, r + 200.0))
+    }
+
+    private fun h(e: Enu): Float = (terrain.ground?.heightAt(e) ?: 0.0).toFloat()
+
+    /** Lifts a camera built for flat ground onto the terrain, never below the surface. */
+    private fun onTerrain(c: CameraPose, eyeLift: Float, targetLift: Float, minClear: Float): CameraPose {
+        if (terrain.ground == null) return c
+        val ground = h(Enu(c.eyeX.toDouble(), -c.eyeZ.toDouble()))
+        return c.copy(eyeY = maxOf(c.eyeY + eyeLift, ground + minClear), targetY = c.targetY + targetLift)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -117,6 +145,9 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
         infoText = Ui.text(this, "", 14f, R.color.hud_text, bold = true)
         modeText = Ui.text(this, "", 13f, R.color.hud_dim)
         val disclaimer = Ui.text(this, getString(R.string.view_disclaimer), 12f, R.color.warn)
+        terrainText = Ui.text(this, terrain.status, 12f, R.color.hud_dim).apply {
+            setOnClickListener { com.skigatehud.app.terrain.TerrainState.showSources(this@CourseViewActivity) }
+        }
         lockOverlay = Ui.text(this, getString(R.string.view_moving_lock), 26f, R.color.warn, bold = true).apply {
             gravity = Gravity.CENTER; setBackgroundColor(getColor(R.color.black)); visibility = View.GONE
         }
@@ -142,7 +173,7 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0)
-            addView(infoText); addView(modeText); addView(disclaimer)
+            addView(infoText); addView(modeText); addView(disclaimer); addView(terrainText)
         }
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad, 0, pad, pad)
@@ -239,7 +270,8 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
         when (mode) {
             Mode.OVERVIEW -> {
                 val all = local + (replay?.samples?.map { it.pos } ?: emptyList())
-                camera = GeoCameras.orbit(GeoCameras.center(all.ifEmpty { listOf(Enu(0.0, 0.0)) }), orbitDist, orbitYaw, orbitPitch)
+                val c = GeoCameras.center(all.ifEmpty { listOf(Enu(0.0, 0.0)) })
+                camera = onTerrain(GeoCameras.orbit(c, orbitDist, orbitYaw, orbitPitch), h(c), h(c), 4f)
                 overlay = GeoOverlay(track = replay?.samples ?: emptyList(), viewer = viewerPos()?.first, viewerAccuracyM = viewerPos()?.second)
                 fov = 50f
                 modeText.text = "OVERVIEW · drag to rotate · pinch to zoom"
@@ -247,8 +279,9 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
             Mode.LOOK -> {
                 val vp = viewerPos()
                 val eye = vp?.first ?: startViewpoint()
-                camera = if (useSensor && orientation.ready) GeoCameras.lookFrom(eye, orientation.forwardEnu(), orientation.upEnu())
+                val look = if (useSensor && orientation.ready) GeoCameras.lookFrom(eye, orientation.forwardEnu(), orientation.upEnu())
                     else GeoCameras.lookHeading(eye, lookHeading, lookPitch)
+                camera = onTerrain(look, h(eye), h(eye), 1.5f)
                 overlay = GeoOverlay(viewer = null)
                 fogEnd = 300f
                 modeText.text = (if (vp != null) String.format(Locale.US, "LOOK AROUND · from your GPS position ±%.0f m", vp.second)
@@ -263,7 +296,7 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
                     if (replayTime >= r.durationS) { replayTime = r.durationS; playing = false; updateModeUi() }
                 }
                 val st = r.at(replayTime)
-                camera = GeoCameras.chase(st.pos, st.headingDeg + chaseOffset)
+                camera = onTerrain(GeoCameras.chase(st.pos, st.headingDeg + chaseOffset), h(st.pos), h(st.pos), 3f)
                 overlay = GeoOverlay(track = r.samples, skier = st.pos)
                 fogEnd = 350f
                 seek.progress = if (r.durationS > 0) (replayTime / r.durationS * 1000).roundToInt() else 0
@@ -278,7 +311,7 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
             course.gates.isEmpty() -> "${run!!.name} · no course attached"
             else -> String.format(Locale.US, "%s · %d gates · %.0f m", course.name, course.gates.size, course.lengthM)
         }
-        input = SceneInput(course, proj, camera, overlay, fogEnd, fov, locked)
+        input = SceneInput(course, proj, camera, overlay, fogEnd, fov, locked, terrain.ground ?: com.skigatehud.core.geo.HillModel.FLAT, terrain.mesh)
         Choreographer.getInstance().postFrameCallback(this)
     }
 
@@ -286,7 +319,8 @@ class CourseViewActivity : Activity(), LocationHub.Listener, Choreographer.Frame
     private fun frame(t: Double): SceneFrame {
         val i = input ?: return SceneFrame(CameraPose(0f, 2f, 0f, 0f, 0f, -10f), emptyList())
         if (i.hidden) return SceneFrame(i.camera, emptyList())
-        return GeoSceneBuilder.build(i.course, i.proj, i.camera, i.overlay, t, fogEnd = i.fogEnd, fovYDeg = i.fov)
+        return GeoSceneBuilder.build(i.course, i.proj, i.camera, i.overlay, t, fogEnd = i.fogEnd, fovYDeg = i.fov,
+            hill = i.ground, terrain = i.mesh)
     }
 
     /** The user's position if GPS is usable and within 3 km of the course. */

@@ -49,6 +49,9 @@ class V2SmokeTest {
     private val start = GeoPoint(47.13, 10.265, 2000.0)
 
     @Before fun setUp() {
+        // Never download terrain in tests.
+        com.skigatehud.app.terrain.TerrainRepository.fetcher = { throw java.io.IOException("offline (test)") }
+        com.skigatehud.app.terrain.TerrainRepository.clearMemoryForTest()
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         LocationHub.resetForTest()

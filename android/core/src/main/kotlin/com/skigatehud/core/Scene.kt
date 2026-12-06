@@ -33,6 +33,8 @@ data class SceneFrame(
     val fogEnd: Float = SceneStyle.FOG_END,
     val far: Float = SceneStyle.FAR,
     val fovYDeg: Float = SceneStyle.FOV_Y_DEG,
+    /** Optional real terrain surface, drawn under the boxes. */
+    val terrain: com.skigatehud.core.geo.TerrainMesh? = null,
 )
 
 /** Visual tuning shared by all renderers. */

@@ -9,8 +9,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-/** Where the hill shape came from. Nothing here is a terrain map: the app has no elevation data. */
+/** Where the hill shape came from. */
 enum class HillSource(val label: String, val measured: Boolean) {
+    /** Real elevation data (AWS Terrain Tiles DEM): measured, but on a grid of several metres. */
+    TERRAIN("from terrain elevation data", true),
     /** Plane fitted through GPS altitudes stored with the gates (measured, but GPS altitude is ±several m). */
     GPS_ALTITUDE("from GPS altitude of the gates (±)", true),
     /** Steepness typed by the user; falls along the course direction. */
@@ -24,9 +26,10 @@ enum class HillSource(val label: String, val measured: Boolean) {
  * (metres, relative to the first gate / projection origin). A plane is the honest maximum
  * without terrain data; real slopes curve.
  */
-data class HillModel(val gradEast: Double, val gradNorth: Double, val source: HillSource) {
+data class HillModel(val gradEast: Double, val gradNorth: Double, val source: HillSource) : Ground {
 
-    fun heightAt(e: Enu): Double = gradEast * e.east + gradNorth * e.north
+    override fun heightAt(e: Enu): Double = gradEast * e.east + gradNorth * e.north
+    override val description: String get() = source.label
 
     /** Steepest slope angle of the plane, degrees. */
     val slopeDeg: Double get() = Math.toDegrees(atan(hypot(gradEast, gradNorth)))
@@ -87,8 +90,14 @@ data class CourseSummary(
     val dropSource: HillSource,
 ) {
     companion object {
-        fun of(course: GeoCourse): CourseSummary {
+        /** With [terrain] (in the course's own projection) the drop comes from elevation data. */
+        fun of(course: GeoCourse, terrain: Ground? = null): CourseSummary {
             val proj = course.projection() ?: return CourseSummary(0, 0.0, null, HillSource.NONE)
+            if (terrain != null && terrain.isTerrain && course.gates.size >= 2) {
+                val a = terrain.heightAt(proj.toLocal(course.gates.first().point))
+                val b = terrain.heightAt(proj.toLocal(course.gates.last().point))
+                if (a != null && b != null) return CourseSummary(course.gates.size, course.lengthM, a - b, HillSource.TERRAIN)
+            }
             val hill = HillModel.of(course, proj)
             val drop = if (course.gates.size >= 2 && hill.source != HillSource.NONE)
                 hill.heightAt(proj.toLocal(course.gates.first().point)) - hill.heightAt(proj.toLocal(course.gates.last().point)) else null

@@ -40,6 +40,9 @@ import com.skigatehud.core.geo.GeoCourse
 import com.skigatehud.core.geo.GeoOverlay
 import com.skigatehud.core.geo.GeoPoint
 import com.skigatehud.core.geo.GeoSceneBuilder
+import com.skigatehud.core.geo.Ground
+import com.skigatehud.core.geo.TerrainMesh
+import com.skigatehud.app.terrain.TerrainState
 import com.skigatehud.core.geo.HillModel
 import com.skigatehud.core.geo.HillSource
 import com.skigatehud.core.geo.LocalProjection
@@ -59,15 +62,16 @@ import kotlin.math.sin
  *  - turn the whole course (direction) and set the hill steepness
  *  - preview flies along the course; save / load / new
  *
- * The hill is a plane (from the slope you set, or fitted through GPS altitudes): the app has no
- * terrain data. Gates are positions in GPS coordinates, accurate to the GPS used (± metres).
+ * The hill is real terrain (AWS Terrain Tiles elevation data, downloaded once and cached) when it
+ * can be loaded; otherwise a plane from the slope you set or fitted through GPS altitudes, labelled
+ * as an estimate. Gates are positions in GPS coordinates, accurate to the GPS used (± metres).
  * For use while standing still; hidden while GPS shows you moving.
  */
 class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     override val section = Section.COURSE
 
     private class SceneInput(val course: GeoCourse, val proj: LocalProjection, val camera: CameraPose,
-                             val overlay: GeoOverlay, val hill: HillModel, val hidden: Boolean)
+                             val overlay: GeoOverlay, val ground: Ground, val mesh: TerrainMesh?, val hidden: Boolean)
 
     @Volatile private var input: SceneInput? = null
     private lateinit var glView: CourseGLView
@@ -79,6 +83,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var directionText: TextView
     private lateinit var slopeText: TextView
     private lateinit var statusText: TextView
+    private lateinit var terrainText: TextView
     private lateinit var hintText: TextView
     private lateinit var btnAdd: Button
     private lateinit var btnDelete: Button
@@ -90,6 +95,9 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         private set
     var hill = HillModel.FLAT
         private set
+    val terrain = TerrainState(this) { onTerrainChanged() }
+    /** What gates stand on: real terrain when loaded, else the hill plane. */
+    val ground: Ground get() = terrain.ground ?: hill
     private var local: List<Enu> = emptyList()
     var selected: Int = -1
         private set
@@ -137,6 +145,31 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun recompute() {
         local = course.gates.map { proj.toLocal(it.point) }
         hill = HillModel.of(course, proj)
+        requestTerrain()
+    }
+
+    /** Area the course needs: its centre and how far it reaches (metres). */
+    private fun courseArea(): Pair<Enu, Double> {
+        val pts = local.ifEmpty { listOf(Enu(0.0, 0.0)) }
+        val c = GeoCameras.center(pts)
+        return c to (pts.maxOf { hypot(it.east - c.east, it.north - c.north) })
+    }
+
+    private fun requestTerrain() {
+        val (c, r) = courseArea()
+        terrain.request(proj.toGeo(c), maxOf(700.0, r + 400.0))
+        bindTerrain()
+    }
+
+    private fun bindTerrain() {
+        val (c, r) = courseArea()
+        terrain.bind(proj, c, maxOf(350.0, r + 200.0))
+    }
+
+    private fun onTerrainChanged() {
+        bindTerrain()
+        refreshPanel()
+        terrain.last?.let { Log.i(LocationHub.TAG, "editor terrain: ${terrain.status}") }
     }
 
     private fun edit(c: GeoCourse, what: String) {
@@ -164,6 +197,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     fun rotate(deg: Double) { if (course.gates.size >= 2) edit(course.rotated(deg), "rotate $deg") }
 
     fun changeSlope(delta: Double) {
+        if (terrain.loaded) { toast("Steepness comes from the terrain data here. The slope setting is used only when terrain can't be loaded."); return }
         val cur = course.slopeDeg ?: if (hill.source == HillSource.GPS_ALTITUDE) hill.slopeDeg.roundToInt().toDouble() else 15.0 - delta
         edit(course.copy(slopeDeg = (cur + delta).coerceIn(0.0, 45.0)), "slope")
     }
@@ -185,6 +219,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             val p = Style.dp(ctx, 12); setPadding(p, p / 2, p, p / 2)
             background = Style.rounded(Color.argb(200, 11, 14, 17), 14f, ctx)
         }
+        terrainText = Style.text(this, "", 13f, Style.DIM).apply { setOnClickListener { TerrainState.showSources(this@CourseSetupActivity) } }
         statusText = Style.text(this, "", 13f, Style.DIM).apply {
             val p = Style.dp(ctx, 10); setPadding(p, p / 2, p, p / 2)
             background = Style.rounded(Color.argb(180, 11, 14, 17), 12f, ctx)
@@ -229,7 +264,12 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(Style.caption(ctx, "Hill steepness"), lp(12))
             addView(triple(small("−") { changeSlope(-2.0) }.apply { textSize = 24f; contentDescription = "Less steep" }, slopeText, small("+") { changeSlope(2.0) }.apply { textSize = 24f; contentDescription = "Steeper" }), lp(6))
             addView(Style.caption(ctx, "View"), lp(12))
-            addView(pair(btnPreview, small("Reset view") { stopPreview(); fitView() }), lp(6))
+            addView(pair(small("Overview") { stopPreview(); fitView() }, small("Side") { stopPreview(); preset(View3d.SIDE) }), lp(6))
+            addView(pair(small("Top") { stopPreview(); preset(View3d.TOP) }, small("From start") { stopPreview(); preset(View3d.START) }), lp(6))
+            addView(btnPreview, lp(6))
+            addView(Style.caption(ctx, "Terrain"), lp(12))
+            addView(terrainText, lp(4))
+            addView(pair(small("Reload", Style.Kind.QUIET) { reloadTerrain() }, small("Sources", Style.Kind.QUIET) { TerrainState.showSources(this@CourseSetupActivity) }), lp(6))
             addView(Style.caption(ctx, "Course file"), lp(12))
             addView(Style.button(ctx, "Save", null, Style.Kind.PRIMARY, 52) { save() }, lp(6))
             addView(pair(small("Load") { loadDialog() }, small("New") { newDialog() }), lp(6))
@@ -257,15 +297,24 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         if (!::nameText.isInitialized) return
         nameText.text = course.name + if (dirty) "  •" else ""
         hillText.text = (course.hill?.let { "Hill: $it" } ?: "Hill: not set") + " · tap to rename"
-        val s = CourseSummary.of(course)
+        val tg = terrain.ground
+        val s = CourseSummary.of(course, tg)
         val drop = when {
-            s.dropM == null -> "Elevation change: unknown"
-            s.dropSource.measured -> String.format(Locale.US, "Elevation change: ≈%.0f m (GPS altitude ±)", s.dropM)
-            else -> String.format(Locale.US, "Elevation change: ≈%.0f m (estimate from slope)", s.dropM)
+            s.dropM == null -> "Elevation drop: unknown"
+            s.dropSource == HillSource.TERRAIN -> String.format(Locale.US, "Elevation drop: %.0f m (terrain data)", s.dropM)
+            s.dropSource.measured -> String.format(Locale.US, "Elevation drop: ≈%.0f m (GPS altitude ±)", s.dropM)
+            else -> String.format(Locale.US, "Elevation drop: ≈%.0f m (estimate from slope)", s.dropM)
         }
-        statsText.text = "Gates: ${s.gateCount}\nLength: ${if (s.gateCount >= 2) Ui.distance(s.lengthM) else "—"}\n$drop"
+        val elev = if (tg != null && local.size >= 2) {
+            val a = tg.elevationAt(local.first()); val b = tg.elevationAt(local.last())
+            if (a != null && b != null) String.format(Locale.US, "\nStart %.0f m · finish %.0f m", a, b) else ""
+        } else ""
+        statsText.text = "Gates: ${s.gateCount}\nLength: ${if (s.gateCount >= 2) Ui.distance(s.lengthM) else "—"}\n$drop$elev"
         directionText.text = course.bearingDeg?.let { String.format(Locale.US, "%.0f° %s", it, compass(it)) } ?: "needs 2 gates"
         slopeText.text = when {
+            tg != null && s.dropM != null && s.lengthM > 1 ->
+                String.format(Locale.US, "%.0f° average (terrain)", Math.toDegrees(kotlin.math.atan(s.dropM!! / s.lengthM)))
+            tg != null -> "from terrain"
             course.slopeDeg != null -> String.format(Locale.US, "%.0f° (your estimate)", course.slopeDeg)
             hill.source == HillSource.GPS_ALTITUDE -> String.format(Locale.US, "%.0f° (from GPS)", hill.slopeDeg)
             else -> "flat (unknown)"
@@ -284,7 +333,10 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             course.gates.isEmpty() -> "Tap “Add gates”, then tap the snow"
             else -> "Drag to turn the view · pinch to zoom · tap a gate to select it"
         }
-        statusText.text = "Hill model: ${hill.source.label}" + if (dirty) " · unsaved changes" else ""
+        terrainText.text = terrain.status + if (terrain.loaded) " · tap for sources" else ""
+        terrainText.setTextColor(terrain.level.color)
+        statusText.text = (if (terrain.loaded) "Hill: real terrain (± several m)" else "Hill model: ${hill.source.label}") +
+            (viewerText?.let { " · $it" } ?: "") + if (dirty) " · unsaved changes" else ""
         statusText.setTextColor(if (dirty) Style.YELLOW else Style.DIM)
     }
 
@@ -292,19 +344,41 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
 
     // ---------------------------------------------------------------- camera
 
+    enum class View3d { SIDE, TOP, START }
+
+    /** Overview: the whole course from above and the side, looking across the slope. */
     private fun fitView() {
         val pts = local.ifEmpty { listOf(Enu(0.0, 0.0)) }
         orbitCenter = GeoCameras.center(pts)
         // The editor is wide: fitting the course across the screen needs less distance than the
-        // vertical fit. Seen from the side, the whole course and its slope are visible.
+        // vertical fit.
         orbitDist = (GeoCameras.fitDistance(pts, orbitCenter) * 1.15).coerceAtLeast(40.0)
         orbitYaw = course.bearingDeg?.let { it + 90 } ?: 0.0
         orbitPitch = 32.0
     }
 
+    fun preset(v: View3d) {
+        fitView()
+        val b = course.bearingDeg ?: 0.0
+        when (v) {
+            View3d.SIDE -> { orbitYaw = b + 90; orbitPitch = 12.0 }
+            View3d.TOP -> { orbitYaw = b; orbitPitch = 88.0; orbitDist *= 1.2 }
+            View3d.START -> if (local.isNotEmpty()) {
+                // Standing above gate 1, looking down the course.
+                val h = b * PI / 180
+                orbitCenter = Enu(local[0].east + 45 * sin(h), local[0].north + 45 * cos(h))
+                orbitYaw = b; orbitPitch = 18.0; orbitDist = 55.0
+            }
+        }
+    }
+
+    /** Puts a camera made for flat ground onto the ground model, never below the surface. */
     private fun raised(p: CameraPose, eye: Enu, target: Enu): CameraPose {
-        val he = hill.heightAt(eye).toFloat(); val ht = hill.heightAt(target).toFloat()
-        return p.copy(eyeY = p.eyeY + he, targetY = p.targetY + ht)
+        val g = ground
+        val ht = (g.heightAt(target) ?: 0.0).toFloat()
+        val he = (g.heightAt(eye) ?: ht.toDouble()).toFloat()
+        val eyeY = if (g.isTerrain) maxOf(p.eyeY + ht, he + 4f) else p.eyeY + he
+        return p.copy(eyeY = eyeY, targetY = p.targetY + ht)
     }
 
     private fun currentCamera(): CameraPose {
@@ -364,8 +438,9 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             if (previewS > course.lengthM + 10) previewS = 0.0
         }
         camera = currentCamera()
-        val overlay = GeoOverlay(highlightGate = selected, viewer = if (local.isEmpty()) Enu(0.0, 0.0) else null)
-        input = SceneInput(course, proj, camera, overlay, hill, locked)
+        val viewer = viewerPosition()
+        val overlay = GeoOverlay(highlightGate = selected, viewer = viewer?.first, viewerAccuracyM = viewer?.second)
+        input = SceneInput(course, proj, camera, overlay, ground, terrain.mesh, locked)
         overlayView.invalidate()
         Choreographer.getInstance().postFrameCallback(this)
     }
@@ -373,7 +448,29 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun frame(t: Double): SceneFrame {
         val i = input ?: return SceneFrame(CameraPose(0f, 2f, 0f, 0f, 0f, -10f), emptyList())
         if (i.hidden) return SceneFrame(i.camera, emptyList())
-        return GeoSceneBuilder.build(i.course, i.proj, i.camera, i.overlay, t, fogEnd = 600f, fovYDeg = FOV, hill = i.hill)
+        return GeoSceneBuilder.build(i.course, i.proj, i.camera, i.overlay, t, fogEnd = maxOf(600f, orbitDist.toFloat() * 3f),
+            fovYDeg = FOV, hill = i.ground, terrain = i.mesh)
+    }
+
+    /** Your GPS position in the scene (and its accuracy), when it is within 3 km of the course. */
+    private var viewerText: String? = null
+    private fun viewerPosition(): Pair<Enu, Double?>? {
+        val f = LocationHub.displayFix()
+        val e = f?.let { proj.toLocal(it.point) }
+        val text = when {
+            f == null || e == null -> null
+            hypot(e.east, e.north) > 3000 -> "you: more than 3 km away"
+            f.source == com.skigatehud.core.gps.FixSource.NETWORK -> String.format(Locale.US, "you: approximate (Wi-Fi/cell) ±%.0f m", f.accuracyM ?: 0.0)
+            else -> String.format(Locale.US, "you: GPS ±%.0f m", f.accuracyM ?: 0.0)
+        }
+        if (text != viewerText) { viewerText = text; refreshPanel() }
+        if (e == null || hypot(e.east, e.north) > 3000) return null
+        return e to f.accuracyM
+    }
+
+    private fun reloadTerrain() {
+        val (c, r) = courseArea()
+        terrain.request(proj.toGeo(c), maxOf(700.0, r + 400.0), force = true)
     }
 
     fun screenMath(): ScreenMath? =
@@ -383,7 +480,9 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     /** Ground (hill plane) point under a screen position, or null for the sky. */
     fun groundAt(sx: Float, sy: Float): Enu? {
         val sm = screenMath() ?: return null
-        val (x, z) = sm.hitPlane(sx, sy, hill.gradEast, -hill.gradNorth, 2000.0) ?: return null
+        val g = terrain.ground
+        val (x, z) = (if (g != null) sm.hitGround(sx, sy, 4000.0) { x, z -> g.heightAt(Enu(x, -z)) }
+            else sm.hitPlane(sx, sy, hill.gradEast, -hill.gradNorth, 2000.0)) ?: return null
         return Enu(x, -z)
     }
 
@@ -392,7 +491,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         val sm = screenMath() ?: return -1
         var best = -1; var bestD = Style.dp(this, 34).toDouble()
         local.forEachIndexed { i, e ->
-            val y = hill.heightAt(e).toFloat()
+            val y = (ground.heightAt(e) ?: 0.0).toFloat()
             val a = sm.project(e.east.toFloat(), y, -e.north.toFloat()) ?: return@forEachIndexed
             val b = sm.project(e.east.toFloat(), y + SceneStyle.POLE_HEIGHT, -e.north.toFloat()) ?: return@forEachIndexed
             val d = distToSegment(sx, sy, a, b)
@@ -558,7 +657,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
             if (locked) return
             val sm = screenMath() ?: return
             local.forEachIndexed { i, e ->
-                val y = hill.heightAt(e).toFloat()
+                val y = (ground.heightAt(e) ?: 0.0).toFloat()
                 val top = sm.project(e.east.toFloat(), y + SceneStyle.POLE_HEIGHT + 0.9f, -e.north.toFloat()) ?: return@forEachIndexed
                 val r = 12 * d
                 bubble.color = if (course.gates[i].color == GateColor.RED) Style.GATE_RED else Style.GATE_BLUE
