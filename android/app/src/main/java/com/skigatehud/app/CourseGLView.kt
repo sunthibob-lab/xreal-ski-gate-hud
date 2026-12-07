@@ -24,10 +24,13 @@ class CourseGLView @JvmOverloads constructor(context: Context, attrs: AttributeS
     /** Geo/course views: [source] builds a frame on the GL thread (must be thread-safe). */
     fun attach(source: (Double) -> com.skigatehud.core.SceneFrame) = attach(GateRenderer(source))
 
-    private fun attach(r: GateRenderer) {
+    /** Like [attach], but draws only when [requestRender] is called (static scenes, e.g. the map). */
+    fun attachOnDemand(source: (Double) -> com.skigatehud.core.SceneFrame) = attach(GateRenderer(source), continuous = false)
+
+    private fun attach(r: GateRenderer, continuous: Boolean = true) {
         if (renderer != null) return
         renderer = r.also { setRenderer(it) }
-        renderMode = RENDERMODE_CONTINUOUSLY
+        renderMode = if (continuous) RENDERMODE_CONTINUOUSLY else RENDERMODE_WHEN_DIRTY
     }
 
     /** Tries RGB888 + depth + 4x MSAA, then falls back to no MSAA. */

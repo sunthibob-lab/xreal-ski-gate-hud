@@ -1,10 +1,77 @@
-# XREAL Ski HUD — Version 4 (real 3D terrain · course editor on the hill · honest GPS diagnosis)
+# XREAL Ski HUD — Version 5 (Buck Hill 3D map · two-point course creation on real lidar terrain)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing. The gate course is **virtual**: the app never guides you through real
 > gates and must not be used for navigation or obstacle avoidance. GPS is accurate only to
 > several metres. Use the 3D course view and the glasses **only while standing still or after
 > the run**; the course view hides itself when GPS shows you moving.
+
+## Version 5.0: Buck Hill 3D map
+
+The **Hill Map** (rail item, and *Buck Hill map* on Home) is now the main way to plan a course. It
+shows Buck Hill in Burnsville, Minnesota, in 3D, built from real data. Details of the sources,
+licences and checks are in [docs/BUCK_HILL_DATA.md](docs/BUCK_HILL_DATA.md).
+
+| | Source | Status |
+|---|---|---|
+| Terrain | USGS 3DEP **1 m lidar** (flown 2022–23), resampled to 0.85 m tiles | **Built into the APK**, works offline. Summit 369.2 m, base ≈ 301.6 m. Agrees with AWS Terrain Tiles within 0.30 m RMS |
+| Runs and lifts | OpenStreetMap (ODbL) via the Overpass API | **Downloaded on the phone** (*Download runs*, needs internet once), then cached. Not bundled: overpass-api.de was unreachable from the build environment, so nothing is shown until you download it, and nothing is invented |
+| Trail names | OSM tags only | Unnamed runs stay unnamed. The resort's drawn trail map is not copied |
+
+**Map controls:**
+* one finger pans; two fingers pinch to zoom, twist to rotate, and slide up or down to tilt;
+* *Reset view*, *Top*, *Fall line* and *Course* views;
+* the north arrow turns with the view;
+* the scale bar is measured at the screen centre.
+
+**Creating a course from two points:**
+1. *Set start*, then tap the hill; *Set finish*, then tap the hill.
+2. Choose the settings:
+   * gate count **or** spacing (each shows the other);
+   * course width;
+   * gate 1 red or blue, left or right;
+   * *Swap direction*;
+   * *Follow mapped runs* (once runs are downloaded).
+3. *Generate course*. The course line is a least-cost path over the lidar terrain: it avoids
+   climbing and traversing and stays on mapped runs when they are loaded. Gates are spaced along
+   that line, alternating sides. On Buck Hill, summit → base gives 343 m of line with a 67.6 m
+   drop and no climbing.
+4. Edit the gates:
+   * drag a gate to move it;
+   * *Add gate* inserts one in course order;
+   * *Delete gate* removes the selected one;
+   * every gate shows its lidar elevation in the list.
+5. *Save course*. *Saved courses* lets you open or delete one. The start, finish and course line
+   are saved in the GPX as well.
+
+**What the map shows:**
+* start and finish arches, numbered red/blue gates, and the white course line;
+* racing poles drawn to scale: 27 mm, 1.8 m, hinge and panel. They are enlarged when you zoom
+  out, so they stay visible;
+* total line length, gate-to-gate length, elevation change, and average and steepest pitch.
+
+**GPS on the map:**
+* your position with its accuracy circle;
+* heading: GPS course when moving, otherwise the compass, labelled as ±10° or worse;
+* the ground elevation at your position from the lidar, and the GPS altitude.
+* Anything worse than ±5 m is flagged as *too inaccurate to place or find a gate*. GPS is never
+  used to place gates.
+
+**Camera preview (approximate):** a saved course drawn over the live Beam Pro camera image.
+* Placement comes from GPS (or *I'm standing at the start/finish*), the compass and the lidar
+  heights.
+* It shows an alignment label, the expected sideways error, and error bands around the gates,
+  plus a ±2° compass correction.
+* It is **not anchored**: nothing is tracked in the image, and the Air 2 is 3DoF only (see
+  [docs/V5_FEASIBILITY.md](docs/V5_FEASIBILITY.md)).
+* It is hidden while you are moving.
+
+**Kept from earlier versions:** the v4 course editor (now *Gate Editor*), Live Run recording and
+the HUD, Run History, the camera planner, and AWS terrain for every other hill.
+
+> This is a **virtual course-planning and visualisation tool**. Test it standing still. Don't use
+> the display as guidance while skiing, and don't set up a real course without the ski area's
+> permission.
 
 ## Version 4.0: real terrain, clearer GPS, simpler HUD
 
@@ -254,11 +321,11 @@ compatibility report written before the V2 changes. It has the sources and the r
 
 ## Install
 
-`dist/SkiGateHud-v4.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+`dist/SkiGateHud-v5.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
 a GPS phone. It installs over v2.x and keeps your runs and courses.
 
 ```bash
-adb install -r dist/SkiGateHud-v4.0.0-release.apk
+adb install -r dist/SkiGateHud-v5.0.0-release.apk
 ```
 
 The first launch shows a safety notice. Tap the **GPS** tile on Home (or *Quick Start Run*) to
@@ -499,15 +566,15 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v4.0.0-debug.apk`: debuggable build
-* `SkiGateHud-v4.0.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v5.0.0-debug.apk`: debuggable build
+* `SkiGateHud-v5.0.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v4.0.0-release.apk
+adb install -r dist\SkiGateHud-v5.0.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).

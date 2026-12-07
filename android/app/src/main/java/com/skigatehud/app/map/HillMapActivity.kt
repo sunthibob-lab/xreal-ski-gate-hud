@@ -184,7 +184,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     /** True when [e] lies on a mapped run (area outline, or within 15 m of a run line). */
-    private fun onMappedRun(e: Enu): Boolean = skiLocal.any { (item, pts) ->
+    private fun onMappedRun(e: Enu, items: List<Pair<SkiMapItem, List<Enu>>>): Boolean = items.any { (item, pts) ->
         item is SkiMapItem.Run && (if (item.run.isArea) inside(e, pts) else Polyline.distanceTo(e, pts) <= 15.0)
     }
 
@@ -214,25 +214,46 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         refresh()
     }
 
-    private fun recomputeRoute() {
+    /** True while the course line is being computed (off the main thread). */
+    var routing = false; private set
+    private var pendingGenerate = false
+    private var routeGen = 0
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Finds the course line in the background; [then] runs on the main thread once it's ready. */
+    private fun recomputeRoute(then: (() -> Unit)? = null) {
         val s = start; val f = finish
-        if (s == null || f == null) { route = emptyList(); routeNote = null; return }
-        val runs = skiMap.runs.isNotEmpty() && followRuns
-        val r = SlopeRouter.route(terrain.ground, s, f, if (runs) { e -> onMappedRun(e) } else null)
-        route = r.points; routeNote = r.note
+        if (s == null || f == null) { route = emptyList(); routeNote = null; routing = false; return }
+        val g = terrain.ground
+        val runs = skiLocal.takeIf { skiMap.runs.isNotEmpty() && followRuns }
+        val gen = ++routeGen
+        routing = true
+        routeExec.execute {
+            val t0 = System.nanoTime()
+            val r = SlopeRouter.route(g, s, f, runs?.let { items -> { e: Enu -> onMappedRun(e, items) } })
+            Log.i(LocationHub.TAG, String.format(Locale.US, "map route %.0f m in %.0f ms: %s", r.lengthM, (System.nanoTime() - t0) / 1e6, r.note))
+            main.post {
+                if (gen != routeGen || isDestroyed) return@post
+                route = r.points; routeNote = r.note; routing = false
+                then?.invoke()
+                if (pendingGenerate) { pendingGenerate = false; generate() }
+                refresh()
+            }
+        }
     }
 
     fun swapDirection() {
         val s = start; start = finish; finish = s
-        recomputeRoute()
-        if (course.gates.isNotEmpty()) generate() else refresh()
+        val rebuild = course.gates.isNotEmpty()
+        recomputeRoute { if (rebuild) generate() }
+        refresh()
     }
 
     /** Builds gates along the slope-following line from start to finish. */
     fun generate() {
         val s = start; val f = finish
         if (s == null || f == null) { toast("Set a start and a finish on the hill first."); return }
-        if (route.size < 2) recomputeRoute()
+        if (routing || route.size < 2) { if (!routing) recomputeRoute { generate() } else pendingGenerate = true; refresh(); return }
         val sett = if (bySpacing) settings.copy(gateCount = null, spacingM = spacingSetting) else settings.copy(spacingM = null)
         val r = SlopeRouter.Route(route, Polyline.length(route), terrain.loaded, null, routeNote ?: "")
         val res = CourseGenerator.alongRoute(r, proj, sett, terrain.ground, course.name)
@@ -298,7 +319,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun buildUi() {
         val ctx = this
         glView = CourseGLView(this)
-        glView.attach { t: Double -> frame(t) }
+        glView.attachOnDemand { t: Double -> frame(t) }
         overlayView = MapOverlay(this)
         lockOverlay = Style.text(this, getString(R.string.view_moving_lock), 24f, Style.YELLOW, Style.CONDENSED).apply {
             gravity = Gravity.CENTER; setBackgroundColor(Color.BLACK); visibility = View.GONE
@@ -308,7 +329,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             background = Style.rounded(Color.argb(alpha, 11, 14, 17), 12f, ctx, Style.STROKE)
         }
         hintText = glass(Style.text(this, "", 15f, Style.TEXT, Style.MEDIUM))
-        gpsText = glass(Style.text(this, "", 13f, Style.DIM)).apply { setOnClickListener { com.skigatehud.app.gps.GpsUi.showDialog(this@HillMapActivity) } }
+        gpsText = glass(Style.text(this, "", 13f, Style.DIM)).apply { maxWidth = Style.dp(ctx, 380); setOnClickListener { com.skigatehud.app.gps.GpsUi.showDialog(this@HillMapActivity) } }
         dataText = glass(Style.text(this, "", 11f, Style.DIM), 170).apply { setOnClickListener { showSources() } }
         val reset = glass(Style.text(this, "⟲  Reset view", 14f, Style.TEXT, Style.MEDIUM)).apply {
             id = R.id.btnMapReset; isClickable = true; contentDescription = "Reset camera"
@@ -323,7 +344,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(glView, FrameLayout.LayoutParams(-1, -1))
             addView(overlayView, FrameLayout.LayoutParams(-1, -1))
             addView(views, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, Style.dp(ctx, 10), Style.dp(ctx, 10), 0) })
-            addView(gpsText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(Style.dp(ctx, 76), Style.dp(ctx, 10), Style.dp(ctx, 10), 0) })
+            addView(gpsText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(Style.dp(ctx, 76), Style.dp(ctx, 62), Style.dp(ctx, 10), 0) })
             addView(hintText, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(Style.dp(ctx, 10), 0, Style.dp(ctx, 10), Style.dp(ctx, 46)) })
             addView(dataText, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, Style.dp(ctx, 8), Style.dp(ctx, 8)) })
             addView(lockOverlay, FrameLayout.LayoutParams(-1, -1))
@@ -355,7 +376,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         widthValue = Style.text(this, "", 20f, Style.TEXT, Style.CONDENSED)
         colorChip = toggle("") { settings = settings.copy(firstBlue = !settings.firstBlue); regenerateIfBuilt() }
         sideChip = toggle("") { settings = settings.copy(firstRight = !settings.firstRight); regenerateIfBuilt() }
-        followChip = toggle("") { followRuns = !followRuns; recomputeRoute(); regenerateIfBuilt() }
+        followChip = toggle("") { followRuns = !followRuns; val rebuild = course.gates.isNotEmpty(); recomputeRoute { if (rebuild) generate() }; refresh() }
         btnGenerate = Style.button(this, "Generate course", null, Style.Kind.PRIMARY, 56) { generate() }.apply { id = R.id.btnMapGenerate }
         statsText = Style.text(this, "", 14f, Style.TEXT).apply { setLineSpacing(Style.dp(ctx, 2).toFloat(), 1f) }
         warnText = Style.text(this, "", 13f, Style.YELLOW)
@@ -468,7 +489,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         followChip.setTextColor(if (canFollow) Style.TEXT else Style.FAINT)
         followChip.background = Style.rounded(Style.SURFACE2, 12f, this, Style.STROKE)
         btnGenerate.isEnabled = s != null && f != null
-        btnGenerate.text = if (course.gates.isEmpty()) "Generate course" else "Regenerate"
+        btnGenerate.text = if (routing) "Finding the line…" else if (course.gates.isEmpty()) "Generate course" else "Regenerate"
 
         val n = course.gates.size
         statsText.text = if (n == 0 && route.isEmpty()) "No course yet." else buildString {
@@ -610,10 +631,20 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         val overlay = GeoOverlay(highlightGate = selected, viewer = viewer?.first, viewerAccuracyM = viewer?.second, lines = lines,
             start = start, finish = finish, startHeadingDeg = dirAt(line, false), finishHeadingDeg = dirAt(line, true),
             gateScale = gateScale, realisticGates = true)
-        input = SceneInput(course, camera, overlay, g, terrain.mesh, locked, (camDist * 3.2).toFloat().coerceAtLeast(900f))
-        overlayView.invalidate()
+        // Redraw only when something visible changed (or a selected gate pulses): the lidar mesh is
+        // large, and a static map needs no 60 fps.
+        val key = listOf(camera, course, selected, viewer, terrain.mesh, route, skiLocal, start, finish, locked)
+        val changed = key.size != lastKey.size || key.indices.any { key[it] !== lastKey[it] && key[it] != lastKey[it] }
+        if (changed || selected >= 0) {
+            lastKey = key
+            input = SceneInput(course, camera, overlay, g, terrain.mesh, locked, (camDist * 3.2).toFloat().coerceAtLeast(900f))
+            glView.requestRender()
+            overlayView.invalidate()
+        }
         Choreographer.getInstance().postFrameCallback(this)
     }
+
+    private var lastKey: List<Any?> = emptyList()
 
     private fun runColor(d: RunDifficulty?): FloatArray = when (d) {
         RunDifficulty.NOVICE, RunDifficulty.EASY -> floatArrayOf(0.18f, 0.83f, 0.42f)
@@ -1000,6 +1031,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     companion object {
+        private val routeExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "route").apply { isDaemon = true } }
         const val FOV = 45f
         const val EXTRA_COURSE_FILE = "course_file"
     }

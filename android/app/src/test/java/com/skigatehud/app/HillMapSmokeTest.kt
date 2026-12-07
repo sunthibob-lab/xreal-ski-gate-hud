@@ -88,6 +88,7 @@ class HillMapSmokeTest {
         a.setStart(a.proj.toLocal(summit))
         assertEquals(HillMapActivity.Mode.PICK_FINISH, a.mode)
         a.setFinish(a.proj.toLocal(base))
+        waitFor("route") { !a.routing }
         assertTrue(a.route.size > 10)
         assertTrue(a.routeNote!!, a.routeNote!!.startsWith("Follows the terrain"))
         a.generate()
@@ -130,10 +131,12 @@ class HillMapSmokeTest {
         val a = Robolectric.buildActivity(HillMapActivity::class.java).setup().get()
         waitFor("terrain") { a.terrain.loaded }
         a.setStart(a.proj.toLocal(base)); a.setFinish(a.proj.toLocal(summit))
-        a.generate()
+        a.generate() // waits for the line, then generates
+        waitFor("generated") { !a.routing && a.course.gates.isNotEmpty() }
         assertTrue(a.warnings.toString(), a.warnings.any { it.contains("higher than the start") })
         assertTrue(a.window.decorView.allText().contains("Goes uphill"))
         a.swapDirection()
+        waitFor("regenerated") { !a.routing }
         assertTrue(a.warnings.toString(), a.warnings.none { it.contains("higher than the start") })
     }
 
@@ -158,6 +161,7 @@ class HillMapSmokeTest {
         assertTrue(SkiMapRepository.cacheFile(app).isFile)
         // Course along the mapped run.
         a.setStart(a.proj.toLocal(summit)); a.setFinish(a.proj.toLocal(base))
+        waitFor("route") { !a.routing }
         assertTrue(a.routeNote!!, a.routeNote!!.contains("on mapped runs"))
         // A fresh screen offline reads the cache.
         SkiMapRepository.fetcher = { throw java.net.UnknownHostException("overpass-api.de") }
