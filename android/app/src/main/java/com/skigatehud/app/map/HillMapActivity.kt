@@ -41,6 +41,10 @@ import com.skigatehud.core.geo.CourseGenerator
 import com.skigatehud.core.geo.Enu
 import com.skigatehud.core.geo.GeoCameras
 import com.skigatehud.core.geo.GeoCourse
+import com.skigatehud.core.geo.GateSource
+import com.skigatehud.core.geo.GateStatus
+import com.skigatehud.core.geo.GateSurvey
+import com.skigatehud.core.geo.GateSurveyor
 import com.skigatehud.core.geo.GeoOverlay
 import com.skigatehud.core.geo.GeoPoint
 import com.skigatehud.core.geo.GeoSceneBuilder
@@ -142,6 +146,21 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var directionText: TextView
     private lateinit var runsText: TextView
     private var orientation: OrientationTracker? = null
+
+    // ---- real gates: on-site survey and provenance
+    /** Gates added by tapping the map are real gates estimated on the map (true) or plans (false). */
+    var tapAddsPhysical = true; private set
+    var surveyor: GateSurveyor? = null; private set
+    /** Gate being re-surveyed, or -1 to add the surveyed gate as a new one. */
+    var surveyTarget = -1; private set
+    private var surveyStartMs = 0L
+    private var lastSurveyFix: com.skigatehud.core.gps.GpsFix? = null
+    var surveyMessage: String = ""; private set
+    private lateinit var surveyText: TextView
+    private lateinit var btnSurvey: Button
+    private lateinit var btnResurvey: Button
+    private lateinit var btnGateKind: Button
+    private lateinit var tapKindChip: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -274,14 +293,14 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     /** Inserts a gate at [e], in course order by its position along the course line. */
-    fun addGateAt(e: Enu) {
-        val line = route.takeIf { it.size >= 2 }
+    fun addGateAt(e: Enu, source: GateSource = if (tapAddsPhysical) GateSource.MAP_ESTIMATE else GateSource.PLANNED, survey: GateSurvey? = null) {
+        val line = route.takeIf { it.size >= 2 } ?: local.takeIf { it.size >= 2 }
         val idx = if (line == null || local.isEmpty()) local.size else {
             val s = along(line, e)
             local.count { along(line, it) < s }
         }
         val w = course.gates.firstOrNull()?.widthM ?: settings.gateWidthM
-        course = course.withGateAt(idx, proj.toGeo(e).copy(altM = elevationAt(e)), w)
+        course = course.withGateAt(idx, proj.toGeo(e).copy(altM = elevationAt(e)), w, source, survey)
         course = course.copy(gates = course.gates.mapIndexed { i, g -> if (i == idx) g.copy(point = g.point.copy(altM = elevationAt(e))) else g })
         selected = idx; dirty = true; updateLocal(); refresh()
     }
@@ -298,6 +317,75 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             acc += len
         }
         return bestS
+    }
+
+    // ---- on-site survey of a physical gate
+
+    /** Start averaging GPS at a physical gate. [target] = gate to re-survey, or -1 for a new gate. */
+    fun startSurvey(target: Int) {
+        if (!LocationHub.hasPermission(this)) { Ui.requestLocation(this); return }
+        surveyor = GateSurveyor(); surveyTarget = target; lastSurveyFix = null
+        surveyStartMs = android.os.SystemClock.elapsedRealtime()
+        surveyMessage = "Stand still at the gate pole, phone held at the pole. Averaging GPS…"
+        Log.i(LocationHub.TAG, "survey start target=$target")
+        refresh()
+    }
+
+    fun cancelSurvey(reason: String = "Survey cancelled.") { surveyor = null; surveyMessage = reason; refresh() }
+
+    /** Called every frame while surveying: feeds new fixes, finishes or times out. */
+    private fun stepSurvey() {
+        val sv = surveyor ?: return
+        val f = LocationHub.lastFix
+        if (f != null && f !== lastSurveyFix) {
+            lastSurveyFix = f
+            sv.add(f, LocationHub.recorder.lastSpeed.mps)
+        }
+        val res = sv.result()
+        val elapsed = (android.os.SystemClock.elapsedRealtime() - surveyStartMs) / 1000
+        when {
+            res != null -> finishSurvey(res.first, res.second)
+            elapsed > SURVEY_TIMEOUT_S -> cancelSurvey("Survey failed after ${SURVEY_TIMEOUT_S} s: only ${sv.count}/${sv.target} usable fixes " +
+                "(${sv.rejected} rejected: ${sv.lastOutcome?.let { outcomeText(it) } ?: "no GPS"}). Nothing was saved.")
+            else -> {
+                val msg = "Surveying ${if (surveyTarget >= 0) "gate ${surveyTarget + 1}" else "a new gate"}: ${sv.count}/${sv.target} fixes · ${elapsed}s" +
+                    (sv.lastOutcome?.takeIf { it != GateSurveyor.Outcome.ACCEPTED }?.let { " · last fix " + outcomeText(it) } ?: "") +
+                    "\nStand still at the pole. Tap Cancel to stop."
+                if (msg != surveyMessage) { surveyMessage = msg; surveyText.text = msg }
+            }
+        }
+    }
+
+    private fun outcomeText(o: GateSurveyor.Outcome) = when (o) {
+        GateSurveyor.Outcome.ACCEPTED -> "used"
+        GateSurveyor.Outcome.DUPLICATE -> "repeated"
+        GateSurveyor.Outcome.NOT_GPS -> "not from GPS (Wi-Fi/cell)"
+        GateSurveyor.Outcome.NO_ACCURACY -> "had no accuracy"
+        GateSurveyor.Outcome.TOO_INACCURATE -> "worse than ±15 m"
+        GateSurveyor.Outcome.MOVING -> "taken while moving"
+    }
+
+    /** Stores a finished survey: re-surveys [surveyTarget] or adds a new gate in course order. */
+    fun finishSurvey(point: GeoPoint, survey: GateSurvey) {
+        surveyor = null
+        if (!BuckHill.contains(point)) { surveyMessage = "You are outside the Buck Hill map: survey not added."; refresh(); return }
+        val e = proj.toLocal(point)
+        val withAlt = point.copy(altM = elevationAt(e)) // height from the lidar, not GPS altitude
+        if (surveyTarget in course.gates.indices) {
+            course = course.surveyedGate(surveyTarget, withAlt, survey); selected = surveyTarget
+            dirty = true; updateLocal()
+        } else addGateAt(e, GateSource.SURVEYED, survey)
+        val g = course.gates[selected.coerceAtLeast(0)]
+        surveyMessage = "Gate ${selected + 1}: ${g.describe()} (${survey.samples} fixes, scatter ${String.format(Locale.US, "%.1f", survey.spreadM)} m)." +
+            if (!survey.verified) " Too uncertain to count as verified: survey again in a clearer spot or later." else ""
+        Log.i(LocationHub.TAG, "survey done gate=${selected + 1} " + survey.describe())
+        refresh()
+    }
+
+    /** Toggle the selected gate between a real gate (map estimate) and a plan. */
+    fun toggleSelectedKind() {
+        val g = course.gates.getOrNull(selected) ?: return
+        course = course.withSource(selected, if (g.physical) GateSource.PLANNED else GateSource.MAP_ESTIMATE); dirty = true; refresh()
     }
 
     fun deleteSelected() {
@@ -384,6 +472,11 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         btnAddGate = small("Add gate") { setMode(if (mode == Mode.ADD_GATE) Mode.VIEW else Mode.ADD_GATE) }
         btnDelete = small("Delete gate", Style.Kind.QUIET) { deleteSelected() }
         runsText = Style.text(this, "", 13f, Style.DIM)
+        surveyText = Style.text(this, "", 13f, Style.TEXT)
+        btnSurvey = small("Survey gate where I stand") { if (surveyor != null) cancelSurvey() else startSurvey(-1) }.apply { id = R.id.btnSurveyGate }
+        btnResurvey = small("Re-survey gate", Style.Kind.QUIET) { if (selected >= 0) startSurvey(selected) }
+        btnGateKind = small("Real gate / plan", Style.Kind.QUIET) { toggleSelectedKind() }.apply { id = R.id.btnGateKind }
+        tapKindChip = toggle("") { tapAddsPhysical = !tapAddsPhysical; refresh() }
 
         val panel = Style.vbox(this).apply {
             val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
@@ -410,6 +503,13 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(Style.card(ctx, 10).apply { addView(statsText) }, lp(6))
             addView(warnText, lp(6))
             addView(pair(btnAddGate, btnDelete), lp(6))
+            addView(tapKindChip, lp(6))
+            addView(Style.caption(ctx, "Real gates on the slope"), lp(12))
+            addView(Style.text(ctx, getString(R.string.survey_explain, GateSurveyor.MIN_SAMPLES), 12f, Style.DIM), lp(4))
+            addView(btnSurvey, lp(6))
+            addView(pair(btnResurvey, btnGateKind), lp(6))
+            addView(surveyText, lp(6))
+            addView(Style.text(ctx, "✓ verified on site · ≈ surveyed, low accuracy · ~ estimated on map · ○ planned", 12f, Style.DIM), lp(6))
             addView(gateList, lp(6))
             addView(Style.caption(ctx, "4 · Save"), lp(14))
             addView(Style.button(ctx, "Save course", null, Style.Kind.PRIMARY, 52) { save() }.apply { id = R.id.btnMapSave }, lp(6))
@@ -503,11 +603,25 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
                 tg?.let { g -> SlopeRouter.maxSlopeDeg(g, route)?.let { append(String.format(Locale.US, " · steepest %.0f°", it)) } }
             } else if (s != null && f != null) append("\nElevation: terrain not loaded")
             routeNote?.let { append("\n").append(it) }
+            if (n > 0) {
+                val c = course.statusCounts()
+                append("\nGates: ").append(GateStatus.entries.filter { (c[it] ?: 0) > 0 }.joinToString(" · ") { "${c[it]} ${it.short} ${it.label.lowercase(Locale.US)}" })
+            }
         }
         warnText.text = warnings.joinToString("\n") { "⚠ $it" }
         warnText.visibility = if (warnings.isEmpty()) View.GONE else View.VISIBLE
         btnAddGate.text = if (mode == Mode.ADD_GATE) "Tap the hill…" else "Add gate"
         highlight(btnAddGate, mode == Mode.ADD_GATE)
+        tapKindChip.text = if (tapAddsPhysical) "Tapped gates are: real gates (map estimate)" else "Tapped gates are: planned"
+        tapKindChip.background = Style.rounded(Style.SURFACE2, 12f, this, Style.STROKE)
+        btnSurvey.text = if (surveyor != null) "Cancel survey" else "Survey gate where I stand"
+        highlight(btnSurvey, surveyor != null)
+        btnResurvey.isEnabled = selected >= 0 && surveyor == null
+        btnResurvey.text = if (selected >= 0) "Re-survey gate ${selected + 1}" else "Re-survey gate"
+        btnGateKind.isEnabled = selected >= 0
+        btnGateKind.text = course.gates.getOrNull(selected)?.let { if (it.physical) "Gate ${selected + 1}: make planned" else "Gate ${selected + 1}: real gate" } ?: "Real gate / plan"
+        surveyText.text = surveyMessage
+        surveyText.visibility = if (surveyMessage.isEmpty()) View.GONE else View.VISIBLE
         btnDelete.isEnabled = selected >= 0
         btnDelete.text = if (selected >= 0) "Delete gate ${selected + 1}" else "Delete gate"
         fillGateList()
@@ -515,7 +629,10 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             mode == Mode.PICK_START -> "Tap the hill where the course STARTS"
             mode == Mode.PICK_FINISH -> "Tap the hill where the course FINISHES"
             mode == Mode.ADD_GATE -> "Tap the hill to add a gate"
-            selected >= 0 -> String.format(Locale.US, "Gate %d · %s · drag it to move", selected + 1, course.gates[selected].point.altM?.let { "%.1f m".format(Locale.US, it) } ?: "elevation unknown")
+            surveyor != null -> "Surveying: stand still at the physical gate"
+            selected >= 0 -> String.format(Locale.US, "Gate %d · %s · %s · drag to move%s", selected + 1, course.gates[selected].describe(),
+                course.gates[selected].point.altM?.let { "%.1f m".format(Locale.US, it) } ?: "elevation unknown",
+                if (course.gates[selected].source == GateSource.SURVEYED) " (turns it into a map estimate)" else "")
             else -> "1 finger: pan · 2 fingers: zoom, twist to rotate, slide up/down to tilt"
         }
         val ms = SkiMapRepository.state
@@ -542,7 +659,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun fillGateList() {
         gateList.removeAllViews()
         course.gates.forEachIndexed { i, g ->
-            val row = Style.text(this, String.format(Locale.US, "%2d  ●  %s", i + 1, g.point.altM?.let { "%.1f m".format(Locale.US, it) } ?: "elevation unknown"),
+            val row = Style.text(this, String.format(Locale.US, "%2d  ●  %s %s · %s", i + 1, g.status.short, g.describe(), g.point.altM?.let { "%.1f m".format(Locale.US, it) } ?: "elevation unknown"),
                 14f, if (i == selected) Style.TEXT else Style.DIM, Style.MEDIUM).apply {
                 val p = Style.dp(this@HillMapActivity, 6); setPadding(p, p, p, p)
                 val col = if (g.color == GateColor.RED) Style.GATE_RED else Style.GATE_BLUE
@@ -616,6 +733,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         if (lock != locked) { locked = lock; lockOverlay.visibility = if (lock) View.VISIBLE else View.GONE }
         camera = currentCamera()
         updateGps()
+        stepSurvey()
         val g = terrain.ground ?: com.skigatehud.core.geo.HillModel.FLAT
         val lines = ArrayList<MapLine>()
         val w = (camDist / 260.0).coerceIn(0.6, 5.0).toFloat()
@@ -624,6 +742,14 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             is SkiMapItem.Lift -> lines += MapLine(pts, floatArrayOf(0.95f, 0.78f, 0.2f), (w * 0.35f).coerceAtLeast(0.25f), 0.95f, elevatedM = 8.0)
         }
         if (route.size >= 2) lines += MapLine(route, floatArrayOf(0.97f, 0.97f, 0.97f), w * 0.8f, 0.95f)
+        // Position uncertainty on the ground: survey ± for surveyed gates, an assumed 5 m (dim) for map estimates.
+        course.gates.forEachIndexed { i, gt ->
+            val r = gt.uncertaintyM ?: if (gt.source == GateSource.MAP_ESTIMATE) com.skigatehud.core.cam.GeoArPreview.ESTIMATE_ASSUMED_M else return@forEachIndexed
+            val c = local.getOrNull(i) ?: return@forEachIndexed
+            val ring = (0..32).map { k -> val a = 2 * Math.PI * k / 32; Enu(c.east + r * Math.sin(a), c.north + r * Math.cos(a)) }
+            lines += MapLine(ring, if (gt.source == GateSource.SURVEYED) floatArrayOf(0.21f, 0.88f, 0.63f) else floatArrayOf(1f, 0.82f, 0.2f),
+                (w * 0.25f).coerceAtLeast(0.15f), if (gt.source == GateSource.SURVEYED) 0.9f else 0.5f)
+        }
         val dirAt = { pts: List<Enu>, end: Boolean ->
             if (pts.size < 2) 0.0 else { val a = if (end) pts[pts.size - 2] else pts[0]; val b = if (end) pts.last() else pts[1]; Math.toDegrees(atan2(b.east - a.east, b.north - a.north)) }
         }
@@ -685,7 +811,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
                 heading?.let { append(" · ").append(it) }
                 e?.let { elevationAt(it) }?.let { append(String.format(Locale.US, " · ground ≈ %.0f m (terrain at your GPS position)", it)) }
                 f.altitudeM?.let { append(String.format(Locale.US, " · GPS altitude %.0f m%s", it, f.verticalAccuracyM?.let { v -> " ±%.0f".format(Locale.US, v) } ?: "")) }
-                append(if (acc == null || acc > 5.0) "\n⚠ Too inaccurate to place or find a gate by position" else "\nGood fix, but still ± metres: never use it to place real gates")
+                append(if (acc == null || acc > 5.0) "\n⚠ Too inaccurate to survey a gate well (aim for ±5 m or better)" else "\nGood fix (still ± metres). A survey averages ${GateSurveyor.MIN_SAMPLES} fixes at the gate")
             }
         }
         if (text != gpsLine) {
@@ -972,10 +1098,18 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             local.forEachIndexed { i, e ->
                 val top = sm.project(e.east.toFloat(), ground(e) + GeoSceneBuilder.POLE_M * minOf(gateScale, 4f) + 0.6f, -e.north.toFloat()) ?: return@forEachIndexed
                 val r = 10 * d
-                fill.color = if (course.gates[i].color == GateColor.RED) Style.GATE_RED else Style.GATE_BLUE
-                canvas.drawCircle(top.x, top.y - r, r, fill)
+                val gt = course.gates[i]
+                val col = if (gt.color == GateColor.RED) Style.GATE_RED else Style.GATE_BLUE
+                // Surveyed: solid · map estimate: outline only · planned: faded.
+                when (gt.source) {
+                    GateSource.SURVEYED -> { fill.color = col; canvas.drawCircle(top.x, top.y - r, r, fill) }
+                    GateSource.MAP_ESTIMATE -> { fill.color = Color.argb(200, 11, 14, 17); canvas.drawCircle(top.x, top.y - r, r, fill)
+                        canvas.drawCircle(top.x, top.y - r, r - 1.5f * d, stroke.apply { color = col; strokeWidth = 3 * d }); stroke.strokeWidth = 2 * d }
+                    GateSource.PLANNED -> { fill.color = Color.argb(110, Color.red(col), Color.green(col), Color.blue(col)); canvas.drawCircle(top.x, top.y - r, r, fill) }
+                }
                 if (i == selected) canvas.drawCircle(top.x, top.y - r, r + 3 * d, ring)
                 canvas.drawText((i + 1).toString(), top.x, top.y - r + 4 * d, num)
+                if (gt.source != GateSource.PLANNED) text(canvas, gt.status.short + (gt.uncertaintyM?.let { String.format(Locale.US, " ±%.0f m", it) } ?: ""), top.x, top.y - 2 * r - 4 * d, label)
             }
             // You.
             viewer?.let { (v, _) ->
@@ -1031,6 +1165,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     companion object {
+        const val SURVEY_TIMEOUT_S = 120
         private val routeExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "route").apply { isDaemon = true } }
         const val FOV = 45f
         const val EXTRA_COURSE_FILE = "course_file"

@@ -41,8 +41,11 @@ object Gpx {
         course.gates.forEachIndexed { i, g ->
             sb.append("  <wpt lat=\"${num(g.point.lat, 7)}\" lon=\"${num(g.point.lon, 7)}\">")
             g.point.altM?.let { sb.append("<ele>${num(it, 1)}</ele>") }
-            sb.append("<name>G${i + 1}</name><type>${g.color.name}</type>")
-            sb.append("<extensions><sgh:width>${num(g.widthM, 2)}</sgh:width></extensions></wpt>\n")
+            // <cmt> is human-readable for other GPS tools; the extensions are what this app reads back.
+            sb.append("<name>G${i + 1}</name><cmt>${esc(g.describe())}</cmt><type>${g.color.name}</type>")
+            sb.append("<extensions><sgh:width>${num(g.widthM, 2)}</sgh:width><sgh:source>${g.source.name}</sgh:source>")
+            g.survey?.let { v -> sb.append("<sgh:survey n=\"${v.samples}\" acc=\"${num(v.accuracyM, 2)}\" spread=\"${num(v.spreadM, 2)}\" time=\"${iso(v.timeMs)}\" dur=\"${num(v.durationS, 1)}\"/>") }
+            sb.append("</extensions></wpt>\n")
         }
     }
 
@@ -141,7 +144,7 @@ object Gpx {
                     GeoPoint(w.getAttribute("lat").toDouble(), w.getAttribute("lon").toDouble(), text(w, "ele")?.toDoubleOrNull()),
                     runCatching { GateColor.valueOf(text(w, "type") ?: "") }.getOrDefault(GateColor.RED),
                     ext?.let { text(it, "width") }?.toDoubleOrNull() ?: GeoGate.DEFAULT_WIDTH_M,
-                )
+                ).let { g -> readSource(ext, g) }
             },
             hill = metaExt?.let { text(it, "hill") },
             slopeDeg = metaExt?.let { text(it, "slope") }?.toDoubleOrNull()?.takeIf { it in 0.0..60.0 },
@@ -190,6 +193,19 @@ object Gpx {
             hill = metaExt?.let { text(it, "hill") },
         )
         return GpxContent(run, course)
+    }
+
+    /** Files from before v5.2 carry no source: their gates stay PLANNED (nothing says they were measured). */
+    private fun readSource(ext: Element?, g: GeoGate): GeoGate {
+        val src = ext?.let { text(it, "source") }?.let { runCatching { GateSource.valueOf(it) }.getOrNull() } ?: return g
+        val sv = ext.let { children(it, "survey").firstOrNull() }?.let { e ->
+            val n = e.getAttribute("n").toIntOrNull(); val acc = e.getAttribute("acc").toDoubleOrNull(); val spread = e.getAttribute("spread").toDoubleOrNull()
+            if (n == null || acc == null || spread == null) null
+            else GateSurvey(n, acc, spread, parseTime(e.getAttribute("time")) ?: 0L, e.getAttribute("dur").toDoubleOrNull() ?: 0.0)
+        }
+        // A "surveyed" gate without its survey record cannot show an accuracy: treat it as an estimate.
+        return if (src == GateSource.SURVEYED && sv == null) g.copy(source = GateSource.MAP_ESTIMATE)
+        else g.copy(source = src, survey = if (src == GateSource.SURVEYED) sv else null)
     }
 
     private fun parseTime(s: String): Long? = runCatching { Instant.parse(s.trim()).toEpochMilli() }.getOrNull()

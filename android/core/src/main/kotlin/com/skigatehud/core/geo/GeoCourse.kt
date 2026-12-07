@@ -2,8 +2,36 @@ package com.skigatehud.core.geo
 
 import com.skigatehud.core.GateColor
 
-/** A gate placed by geographic coordinates. Gates are virtual: there is nothing physical here. */
-data class GeoGate(val point: GeoPoint, val color: GateColor, val widthM: Double = DEFAULT_WIDTH_M) {
+/**
+ * A gate by geographic coordinates, with where those coordinates came from ([source]):
+ * surveyed at the physical gate, estimated on the map, or only planned.
+ */
+data class GeoGate(
+    val point: GeoPoint,
+    val color: GateColor,
+    val widthM: Double = DEFAULT_WIDTH_M,
+    val source: GateSource = GateSource.PLANNED,
+    /** Present only for [GateSource.SURVEYED]. */
+    val survey: GateSurvey? = null,
+) {
+    val status: GateStatus get() = when (source) {
+        GateSource.SURVEYED -> if (survey?.verified == true) GateStatus.VERIFIED else GateStatus.SURVEYED_LOW_ACCURACY
+        GateSource.MAP_ESTIMATE -> GateStatus.MAP_ESTIMATE
+        GateSource.PLANNED -> GateStatus.PLANNED
+    }
+
+    /** Horizontal uncertainty of the stored position, metres; null when nobody measured it. */
+    val uncertaintyM: Double? get() = if (source == GateSource.SURVEYED) survey?.uncertaintyM else null
+
+    /** A physical gate (surveyed or estimated), as opposed to a plan. */
+    val physical: Boolean get() = source != GateSource.PLANNED
+
+    /** Short label for lists and markers, e.g. "Verified on site ±2.6 m". */
+    fun describe(): String = status.label + (uncertaintyM?.let { String.format(java.util.Locale.US, " ±%.1f m", it) } ?: "")
+
+    /** After a hand edit of the position: a surveyed gate becomes a map estimate (its survey no longer applies). */
+    fun editedByHand(): GeoGate = if (source == GateSource.SURVEYED) copy(source = GateSource.MAP_ESTIMATE, survey = null) else this
+
     companion object { const val DEFAULT_WIDTH_M = 4.0 }
 }
 
@@ -36,15 +64,28 @@ data class GeoCourse(
     fun normalized(): GeoCourse = copy(gates = gates.mapIndexed { i, g -> g.copy(color = colorAt(i)) })
 
     /** Gate inserted at position [i] (0 = before gate 1); colours re-alternated. */
-    fun withGateAt(i: Int, point: GeoPoint, widthM: Double = GeoGate.DEFAULT_WIDTH_M): GeoCourse =
-        copy(gates = gates.toMutableList().apply { add(i.coerceIn(0, size), GeoGate(point, GateColor.RED, widthM)) }).normalized()
+    fun withGateAt(i: Int, point: GeoPoint, widthM: Double = GeoGate.DEFAULT_WIDTH_M,
+                   source: GateSource = GateSource.PLANNED, survey: GateSurvey? = null): GeoCourse =
+        copy(gates = gates.toMutableList().apply { add(i.coerceIn(0, size), GeoGate(point, GateColor.RED, widthM, source, survey)) }).normalized()
 
-    /** Gate [i] moved to [point] with a terrain elevation (or none). */
+    /** Gate [i] moved to [point] with a terrain elevation (or none). A surveyed gate becomes a map estimate. */
     fun movedGate(i: Int, point: GeoPoint, altM: Double?): GeoCourse =
-        if (i in gates.indices) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.copy(point = point.copy(altM = altM)) else g }) else this
+        if (i in gates.indices) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.editedByHand().copy(point = point.copy(altM = altM)) else g }) else this
 
-    fun withGate(point: GeoPoint, widthM: Double = GeoGate.DEFAULT_WIDTH_M): GeoCourse =
-        copy(gates = gates + GeoGate(point, GateColor.RED, widthM)).normalized()
+    /** Gate [i] replaced by an on-site survey of the physical gate. */
+    fun surveyedGate(i: Int, point: GeoPoint, survey: GateSurvey): GeoCourse =
+        if (i in gates.indices) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.copy(point = point, source = GateSource.SURVEYED, survey = survey) else g }) else this
+
+    /** Gate [i] marked as a physical gate estimated on the map, or back to a plan. Surveys are kept only for SURVEYED. */
+    fun withSource(i: Int, source: GateSource): GeoCourse =
+        if (i in gates.indices && source != GateSource.SURVEYED) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.copy(source = source, survey = null) else g }) else this
+
+    /** How many gates have each status. */
+    fun statusCounts(): Map<GateStatus, Int> = GateStatus.entries.associateWith { st -> gates.count { it.status == st } }
+
+    fun withGate(point: GeoPoint, widthM: Double = GeoGate.DEFAULT_WIDTH_M,
+                 source: GateSource = GateSource.PLANNED, survey: GateSurvey? = null): GeoCourse =
+        copy(gates = gates + GeoGate(point, GateColor.RED, widthM, source, survey)).normalized()
 
     fun withoutLastGate(): GeoCourse = copy(gates = gates.dropLast(1))
 
@@ -52,7 +93,7 @@ data class GeoCourse(
 
     /** Gate [i] moved to [point] (altitude dropped: an edited position has no measured altitude). */
     fun movedGate(i: Int, point: GeoPoint): GeoCourse =
-        if (i in gates.indices) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.copy(point = point.copy(altM = null)) else g }) else this
+        if (i in gates.indices) copy(gates = gates.mapIndexed { j, g -> if (j == i) g.editedByHand().copy(point = point.copy(altM = null)) else g }) else this
 
     /**
      * Whole course turned by [deg] (clockwise from above) around the first gate: changes the
@@ -67,7 +108,7 @@ data class GeoCourse(
                 val e = p.toLocal(g.point)
                 val east = e.east * kotlin.math.cos(a) + e.north * kotlin.math.sin(a)
                 val north = -e.east * kotlin.math.sin(a) + e.north * kotlin.math.cos(a)
-                g.copy(point = p.toGeo(Enu(east, north)))
+                g.editedByHand().copy(point = p.toGeo(Enu(east, north)))
             }
         })
     }

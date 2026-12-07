@@ -73,6 +73,9 @@ class GeoPreviewActivity : Activity(), LifecycleOwner {
     private val terrain = TerrainState(this, maxCells = 40) { }
     var position = Position.GPS; private set
     var headingTrim = 0.0; private set
+    /** Heading measured by sighting a surveyed gate, or null (then the compass error is assumed). */
+    var sighting: GeoArPreview.Sighting? = null; private set
+    private var sightFrom: GeoPoint? = null
     var cameraState = "starting"; private set
     private var fov = ViewIntrinsics.DEFAULT_HFOV to ViewIntrinsics.DEFAULT_VFOV
 
@@ -106,12 +109,15 @@ class GeoPreviewActivity : Activity(), LifecycleOwner {
             addView(Style.text(ctx, getString(R.string.preview_explain), 13f, Style.DIM), lp(6))
             addView(Style.caption(ctx, "Where are you?"), lp(12))
             addView(posText, lp(4))
-            for (pos in Position.entries) addView(b(pos.label, Style.Kind.QUIET) { position = pos; refresh() }, lp(6))
-            addView(Style.caption(ctx, "Compass correction"), lp(12))
+            for (pos in Position.entries) addView(b(pos.label, Style.Kind.QUIET) { position = pos; sighting = null; refresh() }, lp(6))
+            addView(Style.caption(ctx, "Heading"), lp(12))
+            addView(b("Align on a real gate", Style.Kind.SECONDARY) { sightDialog() }.apply { id = R.id.btnSightGate }, lp(6))
+            addView(Style.text(ctx, "Centre a real, surveyed gate pole in the crosshair, then pick it. Stay on the spot afterwards.", 12f, Style.DIM), lp(4))
+            addView(Style.caption(ctx, "Manual correction"), lp(10))
             addView(Style.hbox(ctx).apply {
-                addView(b("◀ 2°") { headingTrim -= 2; refresh() }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(b("Reset") { headingTrim = 0.0; refresh() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
-                addView(b("2° ▶") { headingTrim += 2; refresh() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
+                addView(b("◀ 2°") { headingTrim -= 2; sighting = null; refresh() }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(b("Reset") { headingTrim = 0.0; sighting = null; refresh() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
+                addView(b("2° ▶") { headingTrim += 2; sighting = null; refresh() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
             }, lp(6))
             addView(status, lp(12))
             addView(b("Back to map", Style.Kind.PRIMARY) { finish() }, lp(12))
@@ -182,11 +188,48 @@ class GeoPreviewActivity : Activity(), LifecycleOwner {
         }
     }
 
-    fun pose(): CameraPose = (if (tracker.ready) CameraPose.of(tracker.forwardEnu(), tracker.upEnu()) else CameraPose.look(0.0, -10.0)).yawed(headingTrim)
+    /** Camera pose from the sensors alone (no correction). */
+    fun rawPose(): CameraPose = if (tracker.ready) CameraPose.of(tracker.forwardEnu(), tracker.upEnu()) else CameraPose.look(0.0, -10.0)
+    fun pose(): CameraPose = rawPose().yawed(headingTrim)
+
+    /** Heading error in use: from a sighting while valid, otherwise the assumed compass error. */
+    fun headingErrDeg(): Double = sighting?.headingErrorDeg ?: HEADING_ERR_DEG
+
+    /** Sight on surveyed gate [i] that the user has centred in the crosshair. Returns a message. */
+    fun sightOn(i: Int, cameraHeadingDeg: Double = rawPose().headingDeg): String {
+        val c = course ?: return "No course."
+        val v = viewer() ?: return "No position yet."
+        val s = GeoArPreview.sight(v.first, v.second ?: 10.0, c, i, cameraHeadingDeg)
+            ?: return "Gate ${i + 1} can't be used: only surveyed gates at least ${GeoArPreview.MIN_SIGHT_DISTANCE_M.toInt()} m away."
+        sighting = s; sightFrom = v.first; headingTrim = s.trimDeg
+        Log.i(LocationHub.TAG, String.format(Locale.US, "sighting gate %d at %.0f m: trim %+.1f°, heading ±%.1f°", i + 1, s.distanceM, s.trimDeg, s.headingErrorDeg))
+        refresh()
+        return String.format(Locale.US, "Aligned on gate %d (%.0f m): heading corrected %+.0f°, now ±%.1f°", i + 1, s.distanceM, s.trimDeg, s.headingErrorDeg)
+    }
+
+    private fun sightDialog() {
+        val c = course ?: return
+        val v = viewer()
+        val options = c.gates.indices.filter { c.gates[it].source == com.skigatehud.core.geo.GateSource.SURVEYED }
+            .filter { v == null || com.skigatehud.core.geo.Geo.distanceM(v.first, c.gates[it].point) >= GeoArPreview.MIN_SIGHT_DISTANCE_M }
+        if (options.isEmpty()) {
+            android.widget.Toast.makeText(this, "No surveyed gate at least ${GeoArPreview.MIN_SIGHT_DISTANCE_M.toInt()} m away. Survey real gates on the Hill Map first.", android.widget.Toast.LENGTH_LONG).show(); return
+        }
+        val heading = rawPose().headingDeg // captured now, while the gate is in the crosshair
+        android.app.AlertDialog.Builder(this).setTitle("Which gate is in the crosshair?")
+            .setItems(options.map { i -> "Gate ${i + 1} · ${c.gates[i].describe()}" + (v?.let { String.format(Locale.US, " · %.0f m", com.skigatehud.core.geo.Geo.distanceM(it.first, c.gates[i].point)) } ?: "") }.toTypedArray()) { _, k ->
+                android.widget.Toast.makeText(this, sightOn(options[k], heading), android.widget.Toast.LENGTH_LONG).show()
+            }.setNegativeButton("Cancel", null).show()
+    }
 
     private var lastAlignment: GeoArPreview.Alignment? = null
     fun refresh() {
         val v = viewer()
+        // A sighting holds only on the spot it was taken from.
+        val from = sightFrom
+        if (sighting != null && v != null && from != null && com.skigatehud.core.geo.Geo.distanceM(from, v.first) > 3.0 + (v.second ?: 10.0)) {
+            sighting = null; headingTrim = 0.0
+        }
         val c = course
         posText.text = when {
             c == null -> "No course loaded."
@@ -197,22 +240,36 @@ class GeoPreviewActivity : Activity(), LifecycleOwner {
         val spots = spots()
         val nearest = spots.minOfOrNull { it.distanceM }
         val al = if (v == null || nearest == null) GeoArPreview.Alignment.UNRELIABLE
-            else GeoArPreview.alignment(nearest, v.second, if (tracker.ready) HEADING_ERR_DEG else null)
+            else GeoArPreview.alignment(nearest, v.second?.let { a -> GeoArPreview.positionErrorM(a, nearestGateErr(spots)) }, if (tracker.ready) headingErrDeg() else null)
         lastAlignment = al
         alignText.text = if (locked()) "Moving: preview hidden" else al.label
         alignText.setTextColor(when (al) { GeoArPreview.Alignment.CLOSE -> Style.GREEN; GeoArPreview.Alignment.APPROXIMATE -> Style.YELLOW; else -> Style.RED })
         status.text = buildString {
             append("Camera: $cameraState")
-            append("\nCompass: ").append(if (tracker.ready) String.format(Locale.US, "%.0f° (±%.0f° assumed%s)", pose().headingDeg, HEADING_ERR_DEG,
-                if (headingTrim != 0.0) String.format(Locale.US, ", corrected %+.0f°", headingTrim) else "") else "no rotation sensor reading")
+            append("\nTracking: GPS position ").append(v?.second?.let { String.format(Locale.US, "±%.0f m", it) } ?: "unknown")
+            append(" · camera image not tracked (no anchors)")
+            append("\nHeading: ").append(when {
+                !tracker.ready -> "no rotation sensor reading"
+                sighting != null -> String.format(Locale.US, "%.0f°, aligned on gate %d (±%.1f°, measured)", pose().headingDeg, sighting!!.gateIndex + 1, sighting!!.headingErrorDeg)
+                else -> String.format(Locale.US, "%.0f° compass (±%.0f° assumed%s)", pose().headingDeg, HEADING_ERR_DEG,
+                    if (headingTrim != 0.0) String.format(Locale.US, ", corrected %+.0f° by hand", headingTrim) else "")
+            })
             nearest?.let { d ->
                 val acc = v?.second ?: 10.0
-                append(String.format(Locale.US, "\nNearest gate %.0f m: may be off by ~%.0f m sideways", d, GeoArPreview.lateralErrorM(d, acc, HEADING_ERR_DEG)))
+                val ge = nearestGateErr(spots)
+                append(String.format(Locale.US, "\nNearest gate %.0f m: may be off by ~%.0f m sideways (you ±%.0f m, gate ±%.0f m%s, heading ±%.0f°)", d,
+                    GeoArPreview.lateralErrorM(d, GeoArPreview.positionErrorM(acc, ge), headingErrDeg()), acc, ge,
+                    if (spots.minByOrNull { it.distanceM }?.let { c?.gates?.get(it.index)?.source } == com.skigatehud.core.geo.GateSource.MAP_ESTIMATE) " assumed" else "",
+                    headingErrDeg()))
             }
+            c?.let { cc -> val n = cc.statusCounts(); append("\nGates: ").append(com.skigatehud.core.geo.GateStatus.entries.filter { (n[it] ?: 0) > 0 }.joinToString(" · ") { "${n[it]} ${it.short} ${it.label.lowercase(Locale.US)}" }) }
             append("\nTerrain: ").append(terrain.status)
             append("\nNot anchored: poles move with sensor errors.")
         }
     }
+
+    private fun nearestGateErr(spots: List<GeoArPreview.GateSpot>): Double =
+        spots.minByOrNull { it.distanceM }?.let { s -> course?.gates?.getOrNull(s.index)?.let { GeoArPreview.gateErrorM(it) } } ?: 0.0
 
     private fun spots(): List<GeoArPreview.GateSpot> {
         val c = course ?: return emptyList(); val v = viewer() ?: return emptyList()
@@ -225,6 +282,7 @@ class GeoPreviewActivity : Activity(), LifecycleOwner {
         private val d = resources.displayMetrics.density
         private val pole = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
         private val band = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2 * resources.displayMetrics.density }
         private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 13 * d; typeface = Style.CONDENSED; textAlign = Paint.Align.CENTER }
 
         override fun onDraw(canvas: Canvas) {
@@ -244,7 +302,7 @@ class GeoPreviewActivity : Activity(), LifecycleOwner {
                 val bases = listOf(V3(s.pos.x - rx, s.pos.y - ry, s.pos.z), V3(s.pos.x + rx, s.pos.y + ry, s.pos.z))
                 val pts = bases.map { b -> k.project(p, b) to k.project(p, V3(b.x, b.y, b.z + 1.8)) }
                 if (pts.any { it.first == null || it.second == null }) continue
-                val errPx = GeoArPreview.pixelError(s.distanceM, acc, HEADING_ERR_DEG, width.toDouble(), fov.first).toFloat()
+                val errPx = GeoArPreview.pixelError(s.distanceM, GeoArPreview.positionErrorM(acc, GeoArPreview.gateErrorM(g)), headingErrDeg(), width.toDouble(), fov.first).toFloat()
                 if (lastAlignment != GeoArPreview.Alignment.CLOSE) {
                     band.color = Color.argb(60, Color.red(col), Color.green(col), Color.blue(col))
                     val mx = pts.map { it.first!!.x }.average().toFloat(); val top = pts.minOf { it.second!!.y }.toFloat(); val bot = pts.maxOf { it.first!!.y }.toFloat()
@@ -252,13 +310,22 @@ class GeoPreviewActivity : Activity(), LifecycleOwner {
                 }
                 pole.color = col
                 pole.strokeWidth = (3.0 * d * (30.0 / s.distanceM.coerceAtLeast(5.0))).toFloat().coerceIn(1.5f * d, 8 * d)
+                // Surveyed: solid · map estimate: dashed · planned: faded and thin.
+                pole.pathEffect = if (g.source == com.skigatehud.core.geo.GateSource.MAP_ESTIMATE) android.graphics.DashPathEffect(floatArrayOf(6 * d, 5 * d), 0f) else null
+                if (g.source == com.skigatehud.core.geo.GateSource.PLANNED) { pole.alpha = 110; pole.strokeWidth *= 0.6f }
                 for ((a, b) in pts) canvas.drawLine(a!!.x.toFloat(), a.y.toFloat(), b!!.x.toFloat(), b.y.toFloat(), pole)
+                pole.pathEffect = null
                 val t0 = pts[0].second!!; val t1 = pts[1].second!!
                 pole.alpha = 170
                 canvas.drawLine(t0.x.toFloat(), t0.y.toFloat() + pole.strokeWidth * 2, t1.x.toFloat(), t1.y.toFloat() + pole.strokeWidth * 2, pole.apply { strokeWidth *= 3 })
                 pole.alpha = 255
-                canvas.drawText("${s.index + 1}", ((t0.x + t1.x) / 2).toFloat(), (minOf(t0.y, t1.y) - 8 * d).toFloat(), num)
+                canvas.drawText("${s.index + 1}${g.status.short}", ((t0.x + t1.x) / 2).toFloat(), (minOf(t0.y, t1.y) - 8 * d).toFloat(), num)
             }
+            // Crosshair for sighting a real gate.
+            cross.color = Color.argb(200, 255, 255, 255)
+            val cx = width / 2f; val cy = height / 2f; val r = 14 * d
+            canvas.drawLine(cx - r, cy, cx - 4 * d, cy, cross); canvas.drawLine(cx + 4 * d, cy, cx + r, cy, cross)
+            canvas.drawLine(cx, cy - r, cx, cy - 4 * d, cross); canvas.drawLine(cx, cy + 4 * d, cx, cy + r, cross)
         }
     }
 

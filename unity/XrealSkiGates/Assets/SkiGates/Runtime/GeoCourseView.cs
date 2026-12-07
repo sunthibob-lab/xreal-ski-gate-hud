@@ -30,6 +30,10 @@ namespace SkiGates
                 // Unity yaw is clockwise from +Z (north) seen from above, like a compass bearing.
                 root.localRotation = Quaternion.Euler(0, (float)course.DirectionDeg(i), 0);
                 var c = g.Color == GateColor.Red ? SkiGateStyle.Red : SkiGateStyle.Blue;
+                // On the additive display dimmer = more see-through: surveyed gates full strength,
+                // map estimates dimmer, planned gates faint. None of them is anchored to the real pole.
+                if (g.Source == GateSource.MapEstimate) c *= 0.6f;
+                else if (g.Source == GateSource.Planned) c *= 0.35f;
                 float half = (float)g.WidthM / 2, t = SkiGateStyle.PoleThickness, ph = SkiGateStyle.PoleHeight, pan = SkiGateStyle.PanelHeight;
                 Box(root, new Vector3(-half, ph / 2, 0), new Vector3(t, ph, t), c);
                 Box(root, new Vector3(half, ph / 2, 0), new Vector3(t, ph, t), c);

@@ -17,7 +17,6 @@ import com.skigatehud.app.gps.Storage
 import com.skigatehud.core.geo.DemoData
 import com.skigatehud.core.geo.GeoCourse
 import com.skigatehud.core.geo.Gpx
-import com.skigatehud.core.geo.PositionAverager
 import com.skigatehud.core.gps.GpsFix
 import java.util.Locale
 
@@ -33,7 +32,7 @@ class CoursesActivity : Activity(), LocationHub.Listener {
     private lateinit var info: TextView
     private lateinit var gates: TextView
     private lateinit var status: TextView
-    private val averager = PositionAverager(maxAccuracyM = 10.0)
+    private val averager = com.skigatehud.core.geo.GateSurveyor(minSamples = SAMPLES, maxAccuracyM = 10.0)
     private var averaging = false
     private var averagingSince = 0L
     private var lastAveragedFix: GpsFix? = null
@@ -202,20 +201,19 @@ class CoursesActivity : Activity(), LocationHub.Listener {
         val fix = LocationHub.lastFix
         if (fix != null && fix !== lastAveragedFix && LocationHub.quality().fixAgeS?.let { it < 2 } == true) {
             lastAveragedFix = fix
-            val still = (LocationHub.recorder.lastSpeed.mps ?: 0.0) < 1.0
-            if (still) averager.add(fix.lat, fix.lon, fix.accuracyM)
+            averager.add(fix, LocationHub.recorder.lastSpeed.mps ?: 0.0)
         }
-        val res = averager.result(SAMPLES)
+        val res = averager.result()
         when {
             res != null -> {
                 averaging = false
-                val (p, acc) = res
+                val (p, survey) = res
                 val base = Storage.selectedCourse(this)?.takeUnless { it.name.startsWith(DemoData.PREFIX) }
                     ?: GeoCourse("My course ${java.text.SimpleDateFormat("MMdd-HHmm", Locale.US).format(java.util.Date())}", emptyList())
-                saveAndSelect(base.withGate(p))
-                toast(String.format(Locale.US, "Gate %d added (±%.0f m)", base.gates.size + 1, acc))
+                saveAndSelect(base.withGate(p, source = com.skigatehud.core.geo.GateSource.SURVEYED, survey = survey))
+                toast(String.format(Locale.US, "Gate %d surveyed (±%.1f m%s)", base.gates.size + 1, survey.uncertaintyM, if (survey.verified) ", verified" else ", low accuracy"))
             }
-            SystemClock.elapsedRealtime() - averagingSince > 45_000 -> {
+            SystemClock.elapsedRealtime() - averagingSince > 120_000 -> {
                 averaging = false
                 toast("Could not get $SAMPLES fixes better than ±10 m while still. Gate not added.")
             }
@@ -277,7 +275,7 @@ class CoursesActivity : Activity(), LocationHub.Listener {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     companion object {
-        private const val SAMPLES = 5
+        private const val SAMPLES = com.skigatehud.core.geo.GateSurveyor.MIN_SAMPLES
         private const val REQ_IMPORT = 11
         private const val REQ_EXPORT = 12
     }

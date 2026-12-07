@@ -96,6 +96,9 @@ was measured from the data in this repository or reproduced by its tests (`BuckH
   * heading: GPS course when moving at 5 km/h or more, otherwise the compass, labelled ±10° or
     worse;
   * the terrain elevation at your GPS position, and the GPS altitude when available.
-* Any fix worse than ±5 m is flagged *"too inaccurate to place or find a gate by position"*. A
-  good fix is still labelled ± metres.
-* No feature uses GPS to place or find a gate.
+* Any fix worse than ±5 m is flagged as too inaccurate to survey a gate well. A good fix is still
+  labelled ± metres.
+* From v5.2, GPS places a gate only through an explicit **on-site survey**:
+  * the user stands at the physical pole and 20 fixes are averaged;
+  * the result is stored with its uncertainty (see [REAL_GATE_ALIGNMENT.md](REAL_GATE_ALIGNMENT.md)).
+* GPS is never used to find a gate while moving.

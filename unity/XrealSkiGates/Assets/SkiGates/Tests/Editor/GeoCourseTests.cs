@@ -24,6 +24,17 @@ namespace SkiGates.Tests
             Assert.AreEqual(180.0, c.DirectionDeg(1), 0.5); // gate 1 -> gate 3 is due south
         }
 
+        [Test] public void ReadsGateSourceFromAndroidExport()
+        {
+            var xml = Gpx.Replace("<sgh:width>4.50</sgh:width></extensions></wpt>\n  <wpt lat=\"47.1298000\"",
+                "<sgh:width>4.50</sgh:width><sgh:source>SURVEYED</sgh:source><sgh:survey n=\"20\" acc=\"2.80\" spread=\"1.70\" time=\"2026-01-01T00:00:00Z\" dur=\"25.0\"/></extensions></wpt>\n  <wpt lat=\"47.1298000\"");
+            var c = GeoCourse.ParseGpx(xml);
+            Assert.AreEqual(GateSource.Surveyed, c.Gates[0].Source);
+            Assert.AreEqual(3.4, c.Gates[0].UncertaintyM, 1e-9);
+            Assert.IsTrue(c.Gates[0].Verified);
+            Assert.AreEqual(GateSource.Planned, c.Gates[1].Source); // no source: an older file
+        }
+
         [Test] public void ProjectionMatchesHaversine()
         {
             var a = new GeoPoint(47.13, 10.265);

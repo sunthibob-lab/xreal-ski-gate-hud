@@ -24,7 +24,17 @@
 
     <!-- V2: real GPS tracking + geo course -->
     <string name="v2_safety_title">Read before use</string>
-    <string name="v2_safety_body">• Record runs with the device in a pocket and the screen off. Do not look at the display while skiing.\n\n• The gate course is virtual. The app does not guide you through real gates and must not be used for navigation or obstacle avoidance.\n\n• GPS positions are only accurate to several metres, so gates drawn from coordinates are approximate.\n\n• Use the 3D course view and the glasses only while standing still or after the run.\n\n• The XREAL Air 2 has no cameras: nothing is anchored to the real slope.</string>
+    <string name="v2_safety_body">• Record runs with the device in a pocket and the screen off. Do not look at the display while skiing.
+
+• You can map real, physical gates: survey each one by standing at the pole (GPS averaged, ± metres), or estimate it on the 3D map. Every gate shows where its position came from.
+
+• GPS is accurate to a few metres at best. That is enough to record and review a course, but NOT to steer through gates or avoid obstacles. The app never guides you down the hill.
+
+• Use the 3D views, camera preview and glasses only while standing still or after the run.
+
+• The XREAL Air 2 has no cameras and tracks rotation only: nothing is anchored to the real slope.
+
+• Survey or set a course only with the ski area\'s permission, off the path of other skiers.</string>
     <string name="v2_safety_ack">I understand</string>
 
     <string name="dash_start">Start run</string>
@@ -58,9 +68,10 @@ Stop to view the course.</string>
     <string name="cam_no_gates">No gates yet: tap the camera picture.</string>
 
     <!-- v3 redesign -->
-    <string name="v3_footer">Records with the screen off · don\'t look at the display while skiing · gates are virtual, not for navigation</string>
+    <string name="v3_footer">Records with the screen off · don\'t look at the display while skiing · real gates are mapped to ± metres, never for navigation</string>
     <string name="editor_disclaimer">Virtual gates on a simple hill model (a flat plane, no terrain data). Positions are GPS coordinates, accurate to a few metres. Plan while standing still.</string>
-    <string name="map_disclaimer">Virtual course planning on a map. Gates exist only in this app: GPS (± metres) is never precise enough to place real gates or find them while moving. Keep testing stationary, never use the display while skiing, and set up a real course only with the ski area\'s permission.</string>
-    <string name="preview_explain">Poles are placed from your GPS position, the compass and the terrain heights. Nothing in the camera image is tracked, so they are not anchored to the snow and can be several metres off. Use it standing still, to get a feel for the layout.</string>
+    <string name="map_disclaimer">Real and planned gates on a 3D map of the hill. Real gates are surveyed on site or estimated on the map, and every position shows its uncertainty (GPS: ± metres). That is for planning and review afterwards, not for finding gates or steering while skiing. Keep testing stationary, and survey or set a course only with the ski area\'s permission.</string>
+    <string name="preview_explain">Poles are placed from your GPS position, the compass and the terrain heights, plus each gate\'s own uncertainty. Nothing in the camera image is tracked, so they are not anchored to the snow and can be several metres off. To correct the heading, centre a real surveyed gate in the crosshair and tap “Align on a real gate”. Use it standing still.</string>
     <string name="see_through_explain">Two real-size slalom poles on pure black. Black adds no light on the Air 2, so you should see the room clearly around and between the poles, with no dark rectangle, glow, frame or video. Look with each eye in turn: both should show the poles. Stand still while testing.</string>
+    <string name="survey_explain">To map a real gate: with the ski area\'s permission, walk to the physical pole, stand still next to it and tap “Survey gate where I stand”. The phone averages %1$d GPS fixes (about half a minute). The result is stored with its uncertainty (verified when ±5 m or better). Moving a surveyed gate by hand turns it into a map estimate.</string>
 </resources>

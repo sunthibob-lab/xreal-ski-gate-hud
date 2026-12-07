@@ -38,12 +38,17 @@ class RunDetailActivity : Activity() {
     private var run: RecordedRun? = null
     private var course: GeoCourse? = null
     private var map: MapView? = null
+    private var comparing = false
+    /** Track vs course, gate by gate (null without a course). */
+    var comparison: com.skigatehud.core.geo.CourseTrackComparison.Result? = null; private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         file = File(intent.getStringExtra(EXTRA_FILE) ?: "")
         val content = runCatching { Storage.load(file) }.getOrNull()
         run = content?.run; course = content?.course
+        // "Compare with a saved course": that course replaces the one recorded with the run (on screen only).
+        intent.getStringExtra(EXTRA_COMPARE_COURSE)?.let { File(Storage.coursesDir(this), it) }?.let { Storage.loadCourse(it) }?.let { course = it; comparing = true }
         val r = run ?: run { finish(); return }
         val s = RunStats.of(r)
         val pad = Ui.dp(this, 14)
@@ -69,7 +74,17 @@ class RunDetailActivity : Activity() {
         stat("ALTITUDE RANGE (±)", s.verticalRangeM?.let { String.format(Locale.US, "%.0f m", it) } ?: "--")
         stat("GPS POINTS", "${s.pointCount} (${String.format(Locale.US, "%.0f", s.usablePercent)}% usable)")
         stat("MEDIAN ACCURACY", s.medianAccuracyM?.let { String.format(Locale.US, "±%.1f m", it) } ?: "unknown")
-        stat("COURSE", course?.let { "${it.name} (${it.gates.size} gates)" } ?: (r.courseName ?: "none"))
+        stat("COURSE", course?.let { "${it.name} (${it.gates.size} gates)" + if (comparing) " · chosen for comparison" else "" } ?: (r.courseName ?: "none"))
+        course?.takeIf { it.gates.isNotEmpty() }?.let { c ->
+            val cmp = com.skigatehud.core.geo.CourseTrackComparison.compare(c, r)
+            comparison = cmp
+            stats.addView(Ui.text(this, "TRACK vs COURSE (after the run)", 15f, bold = true).apply { setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 2)) })
+            stats.addView(Ui.text(this, cmp.summary(), 13f, R.color.hud_dim).apply { id = R.id.runCompareSummary })
+            stats.addView(Ui.text(this, "Closest approach of the GPS track to each gate. GPS cannot tell whether a gate was cleanly passed: a side is called only when the offset is more than twice the combined error.", 12f, R.color.hud_dim))
+            for (g in cmp.gates) stats.addView(Ui.text(this, String.format(Locale.US, "G%-2d %s %s · %s%s", g.index + 1, g.gate.status.short,
+                g.gate.describe(), g.describe(), g.atS?.let { String.format(Locale.US, " · at %s", HudFormat.time(it)) } ?: ""), 13f,
+                if (g.sideClear) R.color.hud_text else R.color.hud_dim, mono = true).apply { setPadding(0, Ui.dp(context, 3), 0, Ui.dp(context, 3)) })
+        }
 
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -77,6 +92,8 @@ class RunDetailActivity : Activity() {
             addView(Ui.row(context,
                 Ui.button(context, "3D REPLAY") { startActivity(Intent(context, CourseViewActivity::class.java).putExtra(CourseViewActivity.EXTRA_RUN_FILE, file.absolutePath)) },
                 Ui.button(context, "EXPORT GPX") { export() }))
+            addView(Ui.row(context,
+                Ui.button(context, "COMPARE WITH A COURSE") { pickCourse() }.apply { id = R.id.btnCompareCourse }))
             addView(Ui.row(context,
                 Ui.button(context, "DELETE") { confirmDelete() },
                 Ui.button(context, "BACK") { finish() }))
@@ -122,8 +139,19 @@ class RunDetailActivity : Activity() {
                 start = i
             }
         }
-        course?.gates?.forEachIndexed { i, g -> mv.overlays.add(dot(mv, g.point.lat, g.point.lon,
-            if (g.color == GateColor.RED) Color.rgb(255, 26, 20) else Color.rgb(26, 107, 255), "Gate ${i + 1}")) }
+        course?.gates?.forEachIndexed { i, g ->
+            val col = if (g.color == GateColor.RED) Color.rgb(255, 26, 20) else Color.rgb(26, 107, 255)
+            // Uncertainty circle: survey ± (green) or the assumed 5 m of a map estimate (yellow, dashed look via thin stroke).
+            val r = g.uncertaintyM ?: if (g.source == com.skigatehud.core.geo.GateSource.MAP_ESTIMATE) com.skigatehud.core.cam.GeoArPreview.ESTIMATE_ASSUMED_M else null
+            if (r != null) mv.overlays.add(org.osmdroid.views.overlay.Polygon(mv).apply {
+                points = org.osmdroid.views.overlay.Polygon.pointsAsCircle(GeoPoint(g.point.lat, g.point.lon), r)
+                outlinePaint.color = if (g.source == com.skigatehud.core.geo.GateSource.SURVEYED) Color.rgb(53, 224, 160) else Color.rgb(255, 209, 102)
+                outlinePaint.strokeWidth = if (g.source == com.skigatehud.core.geo.GateSource.SURVEYED) 4f else 2f
+                fillPaint.color = Color.argb(30, Color.red(col), Color.green(col), Color.blue(col))
+                title = "Gate ${i + 1}: ${g.describe()}"
+            })
+            mv.overlays.add(dot(mv, g.point.lat, g.point.lon, col, "Gate ${i + 1}: ${g.describe()}", g.source))
+        }
         pts.firstOrNull()?.let { mv.overlays.add(dot(mv, it.fix.lat, it.fix.lon, Color.rgb(53, 224, 160), "Start")) }
         pts.lastOrNull()?.let { mv.overlays.add(dot(mv, it.fix.lat, it.fix.lon, Color.WHITE, "End")) }
 
@@ -135,9 +163,18 @@ class RunDetailActivity : Activity() {
         return mv
     }
 
-    private fun dot(mv: MapView, lat: Double, lon: Double, color: Int, title: String) = Marker(mv).apply {
+    /** Surveyed gates: solid; map estimates: ring; planned: faded. */
+    private fun dot(mv: MapView, lat: Double, lon: Double, color: Int, title: String,
+                    source: com.skigatehud.core.geo.GateSource = com.skigatehud.core.geo.GateSource.SURVEYED) = Marker(mv).apply {
         position = GeoPoint(lat, lon)
-        icon = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color); setStroke(3, Color.BLACK); setSize(30, 30) }
+        icon = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL; setSize(30, 30)
+            when (source) {
+                com.skigatehud.core.geo.GateSource.SURVEYED -> { setColor(color); setStroke(3, Color.BLACK) }
+                com.skigatehud.core.geo.GateSource.MAP_ESTIMATE -> { setColor(Color.argb(160, 0, 0, 0)); setStroke(7, color) }
+                com.skigatehud.core.geo.GateSource.PLANNED -> { setColor(Color.argb(110, Color.red(color), Color.green(color), Color.blue(color))); setStroke(2, Color.argb(120, 0, 0, 0)) }
+            }
+        }
         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
         this.title = title
     }
@@ -168,12 +205,25 @@ class RunDetailActivity : Activity() {
             .onFailure { Toast.makeText(this, "Export failed: ${it.message}", Toast.LENGTH_LONG).show() }
     }
 
+    private fun pickCourse() {
+        val files = Storage.listCourses(this)
+        if (files.isEmpty()) { Toast.makeText(this, "No saved courses yet. Map one on the Hill Map.", Toast.LENGTH_LONG).show(); return }
+        val labels = files.map { f -> Storage.loadCourse(f)?.let { c ->
+            val n = c.statusCounts(); "${c.name} · ${c.gates.size} gates (${n[com.skigatehud.core.geo.GateStatus.VERIFIED]} verified)" } ?: f.name }
+        AlertDialog.Builder(this).setTitle("Compare this run with…")
+            .setItems(labels.toTypedArray()) { _, i ->
+                startActivity(Intent(this, RunDetailActivity::class.java).putExtra(EXTRA_FILE, file.absolutePath).putExtra(EXTRA_COMPARE_COURSE, files[i].name))
+                finish()
+            }.setNegativeButton("CANCEL", null).show()
+    }
+
     private fun confirmDelete() = AlertDialog.Builder(this).setTitle("Delete this run?")
         .setPositiveButton("DELETE") { _, _ -> file.delete(); finish() }
         .setNegativeButton("CANCEL", null).show()
 
     companion object {
         const val EXTRA_FILE = "file"
+        const val EXTRA_COMPARE_COURSE = "compare_course"
         private const val REQ_EXPORT = 31
     }
 }

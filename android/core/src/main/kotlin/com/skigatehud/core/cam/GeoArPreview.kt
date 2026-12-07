@@ -73,6 +73,44 @@ object GeoArPreview {
         }
     }
 
+    /**
+     * Horizontal error to assume for a gate's own position: its survey uncertainty, or
+     * [ESTIMATE_ASSUMED_M] for a map estimate (its real error is unknown; this is labelled as an
+     * assumption). A planned gate has no physical counterpart, so there is nothing to be off from.
+     */
+    fun gateErrorM(g: com.skigatehud.core.geo.GeoGate): Double = when (g.source) {
+        com.skigatehud.core.geo.GateSource.SURVEYED -> g.survey?.uncertaintyM ?: ESTIMATE_ASSUMED_M
+        com.skigatehud.core.geo.GateSource.MAP_ESTIMATE -> ESTIMATE_ASSUMED_M
+        com.skigatehud.core.geo.GateSource.PLANNED -> 0.0
+    }
+    const val ESTIMATE_ASSUMED_M = 5.0
+
+    /** Viewer and gate position errors combined (independent, so in quadrature). */
+    fun positionErrorM(viewerAccuracyM: Double, gateErrorM: Double) = sqrt(viewerAccuracyM * viewerAccuracyM + gateErrorM * gateErrorM)
+
+    /**
+     * Heading from a sighting: the user centres a real, surveyed gate pole in the camera crosshair.
+     * The bearing from the viewer to that gate's coordinates, minus the camera heading the sensors
+     * report, is the compass correction. What remains is the angle the two position errors subtend
+     * at that distance, plus [SIGHT_DEG] for aiming. Valid only while the user stays on the spot.
+     */
+    data class Sighting(val gateIndex: Int, val distanceM: Double, val trimDeg: Double, val headingErrorDeg: Double)
+
+    const val SIGHT_DEG = 1.0
+    const val MIN_SIGHT_DISTANCE_M = 15.0
+
+    /** Null when the gate is not surveyed, or too close for the sighting to say anything about heading. */
+    fun sight(viewer: GeoPoint, viewerAccuracyM: Double, course: GeoCourse, gateIndex: Int, cameraHeadingDeg: Double): Sighting? {
+        val g = course.gates.getOrNull(gateIndex) ?: return null
+        if (g.source != com.skigatehud.core.geo.GateSource.SURVEYED || g.survey == null) return null
+        val d = com.skigatehud.core.geo.Geo.distanceM(viewer, g.point)
+        if (d < MIN_SIGHT_DISTANCE_M) return null
+        val bearing = com.skigatehud.core.geo.Geo.bearingDeg(viewer, g.point)
+        val trim = ((bearing - cameraHeadingDeg + 540.0) % 360.0) - 180.0
+        val err = Math.toDegrees(atan(positionErrorM(viewerAccuracyM, g.survey.uncertaintyM) / d)) + SIGHT_DEG
+        return Sighting(gateIndex, d, trim, err)
+    }
+
     /** Convenience: local position of a geo point. */
     fun local(projection: LocalProjection, p: GeoPoint): Enu = projection.toLocal(p)
 }

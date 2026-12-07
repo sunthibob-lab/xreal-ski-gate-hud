@@ -60,12 +60,22 @@ namespace SkiGates.Core
         }
     }
 
+    /// <summary>Where a gate's coordinates came from (same values as the Android app's GateSource).</summary>
+    public enum GateSource { Planned, Surveyed, MapEstimate }
+
     public sealed class GeoGate
     {
         public readonly GeoPoint Point;
         public readonly GateColor Color;
         public readonly double WidthM;
-        public GeoGate(GeoPoint point, GateColor color, double widthM) { Point = point; Color = color; WidthM = widthM; }
+        public readonly GateSource Source;
+        /// <summary>Survey uncertainty in metres (GPS), or NaN when not surveyed.</summary>
+        public readonly double UncertaintyM;
+        public GeoGate(GeoPoint point, GateColor color, double widthM, GateSource source = GateSource.Planned, double uncertaintyM = double.NaN)
+        { Point = point; Color = color; WidthM = widthM; Source = source; UncertaintyM = uncertaintyM; }
+
+        /// <summary>Same rule as the Android app: surveyed and ±5 m or better.</summary>
+        public bool Verified => Source == GateSource.Surveyed && !double.IsNaN(UncertaintyM) && UncertaintyM <= 5.0;
     }
 
     /// <summary>
@@ -82,7 +92,7 @@ namespace SkiGates.Core
             Name = name;
             var list = new List<GeoGate>(gates.Count);
             for (int i = 0; i < gates.Count; i++)
-                list.Add(new GeoGate(gates[i].Point, i % 2 == 0 ? GateColor.Red : GateColor.Blue, gates[i].WidthM));
+                list.Add(new GeoGate(gates[i].Point, i % 2 == 0 ? GateColor.Red : GateColor.Blue, gates[i].WidthM, gates[i].Source, gates[i].UncertaintyM));
             Gates = list;
         }
 
@@ -121,7 +131,24 @@ namespace SkiGates.Core
                     double width = 4.0;
                     var w = Child(Child(node, "extensions"), "width");
                     if (w != null) double.TryParse(w.InnerText, NumberStyles.Float, CultureInfo.InvariantCulture, out width);
-                    gates.Add(new GeoGate(new GeoPoint(lat, lon), GateColor.Red, width));
+                    var ext = Child(node, "extensions");
+                    var source = GateSource.Planned; double unc = double.NaN;
+                    switch (Child(ext, "source")?.InnerText?.Trim())
+                    {
+                        case "SURVEYED": source = GateSource.Surveyed; break;
+                        case "MAP_ESTIMATE": source = GateSource.MapEstimate; break;
+                    }
+                    var sv = Child(ext, "survey");
+                    if (source == GateSource.Surveyed)
+                    {
+                        // uncertainty = max(median accuracy, 2 × scatter), as in the Android GateSurvey.
+                        if (sv?.Attributes?["acc"] != null && sv.Attributes["spread"] != null &&
+                            double.TryParse(sv.Attributes["acc"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var acc) &&
+                            double.TryParse(sv.Attributes["spread"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var spread))
+                            unc = Math.Max(acc, 2 * spread);
+                        else source = GateSource.MapEstimate; // no survey record: accuracy unknown
+                    }
+                    gates.Add(new GeoGate(new GeoPoint(lat, lon), GateColor.Red, width, source, unc));
                 }
             }
             if (gates.Count == 0) throw new FormatException("No gate waypoints in GPX file");

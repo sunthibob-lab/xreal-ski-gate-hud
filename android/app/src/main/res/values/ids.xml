@@ -47,4 +47,9 @@
     <item name="btnPoleFarther" type="id" />
     <item name="btnPoleWhich" type="id" />
     <item name="btnSeeThroughTest" type="id" />
+    <item name="btnSurveyGate" type="id" />
+    <item name="btnGateKind" type="id" />
+    <item name="btnCompareCourse" type="id" />
+    <item name="btnSightGate" type="id" />
+    <item name="runCompareSummary" type="id" />
 </resources>

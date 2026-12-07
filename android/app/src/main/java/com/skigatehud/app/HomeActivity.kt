@@ -61,7 +61,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Style.title(ctx, "Ski Gate HUD"))
-                addView(Style.text(ctx, "Record your runs · plan virtual gate courses", 14f, Style.DIM).apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
+                addView(Style.text(ctx, "Record your runs · map real gate courses · review them afterwards", 14f, Style.DIM).apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(hill, LinearLayout.LayoutParams(-2, -2))
         }

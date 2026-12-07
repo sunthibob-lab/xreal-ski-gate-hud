@@ -1,10 +1,39 @@
-# XREAL Ski HUD — Version 5.1 (see-through display test · Buck Hill 3D map · two-point course creation on real lidar terrain)
+# XREAL Ski HUD — Version 5.2 (real gate mapping · see-through display test · Buck Hill 3D map on real lidar terrain)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
-> display while skiing. The gate course is **virtual**: the app never guides you through real
-> gates and must not be used for navigation or obstacle avoidance. GPS is accurate only to
-> several metres. Use the 3D course view and the glasses **only while standing still or after
-> the run**; the course view hides itself when GPS shows you moving.
+> display while skiing.
+> * Courses can be mapped from **real gates**, but every position is **± metres** (GPS). The app
+>   never guides you down the hill and must not be used for navigation or obstacle avoidance.
+> * Use the 3D course view, the camera preview and the glasses **only while standing still or
+>   after the run**. The course views hide themselves when GPS shows you moving.
+> * Survey or set a course only with the ski area's permission.
+
+## Version 5.2: real gates (survey, estimate, plan) and after-run review
+
+The app now maps **physical gates**, not only imaginary ones. It shows, for every gate, how well
+its position is known. Full explanation, error budget and hardware levels:
+[docs/REAL_GATE_ALIGNMENT.md](docs/REAL_GATE_ALIGNMENT.md).
+
+* **Survey gate where I stand** (Hill Map):
+  * stand at the real pole; the phone averages 20 GPS fixes;
+  * the gate is stored with its uncertainty: **✓ verified on site** at ±5 m or better, **≈ low
+    accuracy** above that;
+  * tapping the map gives **~ estimated on map** (error unknown);
+  * generated gates are **○ planned**.
+* Sources and survey records are saved in the course GPX. Moving a surveyed gate by hand turns it
+  into an estimate.
+* **Camera preview:**
+  * the error shown combines your GPS, each gate's own uncertainty and the heading;
+  * **Align on a real gate** measures the heading by sighting a surveyed pole, instead of
+    assuming the compass is ±10°.
+* **Run History → Track vs course:** per gate, closest approach, side, and combined error. It
+  never says "passed" or "missed"; a side is called only when it is clear of twice the error.
+  You can compare a run with any saved course.
+* **Glasses (Unity):** reads the gate source and dims estimated and planned gates.
+* **What it can't do:** with phone GPS, a compass and the Air 2's 3DoF tracking, markers are
+  metres off. Putting a marker *on* a real pole needs 6DoF glasses with cameras (Air 2 Ultra, or
+  the One series with the Eye camera), registered to surveyed reference points, and possibly an
+  RTK receiver. **None of this has been verified on XREAL hardware.**
 
 ## Version 5.1: see-through display test (do this first on the glasses)
 
@@ -343,11 +372,11 @@ compatibility report written before the V2 changes. It has the sources and the r
 
 ## Install
 
-`dist/SkiGateHud-v5.1.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+`dist/SkiGateHud-v5.2.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
 a GPS phone. It installs over v2.x and keeps your runs and courses.
 
 ```bash
-adb install -r dist/SkiGateHud-v5.1.0-release.apk
+adb install -r dist/SkiGateHud-v5.2.0-release.apk
 ```
 
 The first launch shows a safety notice. Tap the **GPS** tile on Home (or *Quick Start Run*) to
@@ -588,15 +617,15 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v5.1.0-debug.apk`: debuggable build
-* `SkiGateHud-v5.1.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v5.2.0-debug.apk`: debuggable build
+* `SkiGateHud-v5.2.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v5.1.0-release.apk
+adb install -r dist\SkiGateHud-v5.2.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).
