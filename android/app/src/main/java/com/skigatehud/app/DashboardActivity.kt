@@ -162,8 +162,14 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
         progressBar.ticks = course?.let { gateFractions(it) } ?: emptyList()
         LocationHub.addListener(this)
         if (LocationHub.hasPermission(this)) LocationHub.acquire(this, this) else Ui.requestLocation(this)
+        // Glasses connected as their own display: put the see-through HUD there right away, so the
+        // glasses show only the HUD on black (transparent), never this opaque dashboard.
+        if (hudPresentation == null && presentationDisplay() != null) openHud()
         render()
     }
+
+    private fun presentationDisplay() =
+        getSystemService(DisplayManager::class.java)?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.firstOrNull()
 
     override fun onPause() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -382,8 +388,7 @@ class DashboardActivity : SectionActivity(), LocationHub.Listener {
      * (black everywhere except one corner), which is what the glasses show in mirror mode.
      */
     private fun openHud() {
-        val dm = getSystemService(DisplayManager::class.java)
-        val display = dm?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.firstOrNull()
+        val display = presentationDisplay()
         if (display != null && hudPresentation == null) {
             val v = GlassesHudView(this)
             hudPresentation = Presentation(this, display).apply {

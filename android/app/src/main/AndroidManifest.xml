@@ -32,6 +32,11 @@
         <!-- ARCore is only queried (ArCoreApk.checkAvailability); the app works without it. -->
         <meta-data android:name="com.google.ar.core" android:value="optional" />
         <activity
+            android:name=".glasses.SeeThroughTestActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|smallestScreenSize|density"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+        <activity
             android:name=".map.HillMapActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|smallestScreenSize|density"
             android:exported="false"

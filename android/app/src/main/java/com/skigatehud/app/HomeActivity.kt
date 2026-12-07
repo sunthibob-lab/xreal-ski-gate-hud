@@ -98,6 +98,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
                 tool("3D course view", R.id.btnCourseView) { startActivity(Intent(ctx, CourseViewActivity::class.java)) },
                 tool("Camera planner", R.id.btnCamera) { startActivity(Intent(ctx, com.skigatehud.app.cam.CameraPlanActivity::class.java)) },
                 tool("Device check", R.id.btnDeviceCheck) { showDeviceCheck() },
+                tool("Glasses see-through test", R.id.btnSeeThroughTest) { startActivity(Intent(ctx, com.skigatehud.app.glasses.SeeThroughTestActivity::class.java)) },
                 // Last and labelled: a fully simulated slalom, not the ski hill.
                 tool("Indoor demo (simulated)", R.id.btnSimulation) { startActivity(Intent(ctx, MainActivity::class.java)) },
             )

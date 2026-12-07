@@ -42,4 +42,9 @@
     <item name="dashCourse" type="id" />
     <item name="btnRec" type="id" />
     <item name="btnStop" type="id" />
+    <item name="seeThroughReport" type="id" />
+    <item name="btnPoleCloser" type="id" />
+    <item name="btnPoleFarther" type="id" />
+    <item name="btnPoleWhich" type="id" />
+    <item name="btnSeeThroughTest" type="id" />
 </resources>

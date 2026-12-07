@@ -62,4 +62,5 @@ Stop to view the course.</string>
     <string name="editor_disclaimer">Virtual gates on a simple hill model (a flat plane, no terrain data). Positions are GPS coordinates, accurate to a few metres. Plan while standing still.</string>
     <string name="map_disclaimer">Virtual course planning on a map. Gates exist only in this app: GPS (± metres) is never precise enough to place real gates or find them while moving. Keep testing stationary, never use the display while skiing, and set up a real course only with the ski area\'s permission.</string>
     <string name="preview_explain">Poles are placed from your GPS position, the compass and the terrain heights. Nothing in the camera image is tracked, so they are not anchored to the snow and can be several metres off. Use it standing still, to get a feel for the layout.</string>
+    <string name="see_through_explain">Two real-size slalom poles on pure black. Black adds no light on the Air 2, so you should see the room clearly around and between the poles, with no dark rectangle, glow, frame or video. Look with each eye in turn: both should show the poles. Stand still while testing.</string>
 </resources>

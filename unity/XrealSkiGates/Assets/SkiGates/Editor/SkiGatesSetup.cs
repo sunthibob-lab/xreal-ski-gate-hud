@@ -111,10 +111,82 @@ namespace SkiGates.EditorTools
                       "Copy course.gpx to Application.persistentDataPath on the device.");
         }
 
+        const string TestScenePath = Root + "/Scenes/SeeThroughTest.unity";
+
+        /// <summary>
+        /// Step 0 (do this first on new hardware): two floating real-size poles on a black,
+        /// see-through background, plus on-glasses self-checks. Becomes the first scene in the build.
+        /// See docs/SEE_THROUGH_TEST.md.
+        /// </summary>
+        [MenuItem("Ski Gates/0. Create See-Through Test Scene (start here)")]
+        public static void CreateSeeThroughTestScene()
+        {
+            Directory.CreateDirectory(Root + "/Scenes");
+            Directory.CreateDirectory(Root + "/Materials");
+            var red = PoleMaterial("PoleRed", SkiGateStyle.Red);
+            var blue = PoleMaterial("PoleBlue", SkiGateStyle.Blue);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            RenderSettings.skybox = null;
+            RenderSettings.fog = false;
+            // Some ambient so the shaded side of a pole is dim, not black (black = invisible).
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.28f, 0.28f, 0.28f);
+
+            var lightGo = new GameObject("Key light");
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.intensity = 1.0f;
+            light.shadows = LightShadows.None;
+            lightGo.transform.rotation = Quaternion.Euler(35f, -40f, 0f);
+
+            var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
+            var cam = camGo.AddComponent<Camera>();
+            SeeThroughTestApp.ConfigureTransparentCamera(cam);
+            camGo.AddComponent<HeadPoseDriver>();
+            camGo.transform.position = new Vector3(0, SkiGateStyle.EyeHeight, 0);
+
+            var app = new GameObject("See-Through Test").AddComponent<SeeThroughTestApp>();
+            app.xrCamera = cam;
+            app.redMaterial = red;
+            app.blueMaterial = blue;
+
+            EditorSceneManager.SaveScene(scene, TestScenePath);
+            var list = new System.Collections.Generic.List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(TestScenePath, true) };
+            foreach (var s in EditorBuildSettings.scenes)
+                if (s.path != TestScenePath) list.Add(s);
+            EditorBuildSettings.scenes = list.ToArray();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[SkiGates] See-through test scene created at " + TestScenePath +
+                      " and placed first in Build Settings. Build with 'Ski Gates/3. Build APK'.");
+        }
+
+        static Material PoleMaterial(string name, Color color)
+        {
+            string path = Root + "/Materials/" + name + ".mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m != null) return m;
+            // Built-in Standard shader: lit (looks round) and supports single-pass instanced stereo.
+            var shader = Shader.Find("Standard");
+            if (shader == null) throw new InvalidOperationException("Built-in shader 'Standard' not found.");
+            m = new Material(shader) { name = name, enableInstancing = true, color = color };
+            m.SetFloat("_Glossiness", 0.35f);
+            AssetDatabase.CreateAsset(m, path);
+            return m;
+        }
+
+        /// <summary>Command line: -executeMethod SkiGates.EditorTools.SkiGatesSetup.BatchBuildSeeThroughTest</summary>
+        public static void BatchBuildSeeThroughTest()
+        {
+            ConfigurePlayer();
+            CreateSeeThroughTestScene();
+            BuildApk();
+        }
+
         [MenuItem("Ski Gates/3. Build APK")]
         public static void BuildApk()
         {
-            if (!File.Exists(ScenePath)) CreateScene();
+            if (EditorBuildSettings.scenes.Length == 0) CreateScene();
             Directory.CreateDirectory(Path.GetDirectoryName(ApkPath));
             var options = new BuildPlayerOptions
             {

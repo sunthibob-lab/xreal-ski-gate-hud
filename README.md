@@ -1,10 +1,32 @@
-# XREAL Ski HUD — Version 5 (Buck Hill 3D map · two-point course creation on real lidar terrain)
+# XREAL Ski HUD — Version 5.1 (see-through display test · Buck Hill 3D map · two-point course creation on real lidar terrain)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing. The gate course is **virtual**: the app never guides you through real
 > gates and must not be used for navigation or obstacle avoidance. GPS is accurate only to
 > several metres. Use the 3D course view and the glasses **only while standing still or after
 > the run**; the course view hides itself when GPS shows you moving.
+
+## Version 5.1: see-through display test (do this first on the glasses)
+
+Before any more glasses features, the transparent background and real-size 3D poles must be
+confirmed **on the Air 2 and Beam Pro**. Full guide and checklist:
+[docs/SEE_THROUGH_TEST.md](docs/SEE_THROUGH_TEST.md).
+
+* **Unity + XREAL SDK test scene** (*Ski Gates → 0. Create See-Through Test Scene*):
+  * camera clears to **(0,0,0,0)**, matching XREAL's own `XR Interaction Setup` prefab (Solid
+    Color, black). Black adds no light on the Air 2, so the real world stays visible;
+  * one red and one blue lit 3D pole, Ø 27 mm × 1.80 m, floating 3–12 m ahead;
+  * true stereo and 3DoF head rotation;
+  * an on-glasses self-check of background, scene content, the provider's `displayOpaque`, stereo
+    eye separation, head tracking, and whether the glasses support position tracking (asked
+    through the XREAL SDK).
+* **Native test** (Home → *Glasses see-through test*): the same poles on pure black through plain
+  Android (same image to both eyes, no head tracking). A pixel self-check proves that everything
+  except the poles is exactly (0,0,0).
+* **Live Run:** when the glasses are a separate presentation display, the black glasses HUD opens
+  there automatically.
+* **Not anchored.** The Air 2 is 3DoF, and GPS cannot pin a gate to a spot. Stationary use only.
+* **Not yet tested on hardware** (I have none). §5 of the guide is the checklist to fill in.
 
 ## Version 5.0: Buck Hill 3D map
 
@@ -321,11 +343,11 @@ compatibility report written before the V2 changes. It has the sources and the r
 
 ## Install
 
-`dist/SkiGateHud-v5.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+`dist/SkiGateHud-v5.1.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
 a GPS phone. It installs over v2.x and keeps your runs and courses.
 
 ```bash
-adb install -r dist/SkiGateHud-v5.0.0-release.apk
+adb install -r dist/SkiGateHud-v5.1.0-release.apk
 ```
 
 The first launch shows a safety notice. Tap the **GPS** tile on Home (or *Quick Start Run*) to
@@ -566,15 +588,15 @@ inspected.
 
 APKs are in `dist/`:
 
-* `SkiGateHud-v5.0.0-debug.apk`: debuggable build
-* `SkiGateHud-v5.0.0-release.apk`: optimised build, **signed with the Android debug key**
+* `SkiGateHud-v5.1.0-debug.apk`: debuggable build
+* `SkiGateHud-v5.1.0-release.apk`: optimised build, **signed with the Android debug key**
   (prototype only; sign with your own key before sharing)
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*.
 Then from the Windows PC (Android SDK Platform-Tools installed):
 
 ```bash
-adb install -r dist\SkiGateHud-v5.0.0-release.apk
+adb install -r dist\SkiGateHud-v5.1.0-release.apk
 ```
 
 You can also copy the APK to the Beam Pro and open it in the file manager (allow *Install unknown apps*).
