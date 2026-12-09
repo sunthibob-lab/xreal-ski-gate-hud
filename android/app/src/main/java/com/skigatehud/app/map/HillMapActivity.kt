@@ -55,6 +55,7 @@ import com.skigatehud.core.geo.RunDifficulty
 import com.skigatehud.core.geo.SkiMap
 import com.skigatehud.core.geo.SlopeRouter
 import com.skigatehud.core.geo.fallLineDegAt
+import com.skigatehud.core.geo.slopeDegAt
 import com.skigatehud.core.gps.FixSource
 import java.io.File
 import java.util.Locale
@@ -80,8 +81,10 @@ import kotlin.math.tan
  * Planning only: positions are map positions, and GPS (± metres) is never treated as precise
  * enough to place or find a gate. Hidden while GPS shows you moving.
  */
-class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
-    override val section = Section.MAP
+open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
+    /** True for the 3D Mountain tab (look around, read spots, pick start/finish); false for Course Creator. */
+    open val explore: Boolean get() = false
+    override val section: Section get() = if (explore) Section.MOUNTAIN else Section.MAP
 
     enum class Mode { VIEW, PICK_START, PICK_FINISH, ADD_GATE }
 
@@ -162,22 +165,73 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var btnGateKind: Button
     private lateinit var tapKindChip: TextView
 
+    // ---- v5.3: presets, target length, ski-terrain check, contours, explore probe, preview
+    var difficulty: CourseGenerator.Difficulty? = null; private set
+    /** Use only this much of the course line (null = whole line). */
+    var lengthTarget: Double? = null; private set
+    var terrainCheck = CourseGenerator.TerrainCheck(false); private set
+    var showContours = false; private set
+    var showSkiMap = true; private set
+    @Volatile private var contourLines: List<MapLine> = emptyList()
+    private var contourFor: Any? = null
+    /** 3D Mountain: the spot last tapped. */
+    var probe: Enu? = null; private set
+    /** Course Creator: the preview shown before saving. */
+    var previewing = false; private set
+    var orbit = false; private set
+    private var lastTouchMs = 0L
+    private lateinit var panelScroll: ScrollView
+    private var editPanel: View? = null
+    private lateinit var previewPanel: LinearLayout
+    private lateinit var previewText: TextView
+    private lateinit var previewTable: TextView
+    private lateinit var orbitChip: TextView
+    private lateinit var probeText: TextView
+    private lateinit var layerChip: TextView
+    private lateinit var contourChip: TextView
+    private lateinit var runList: LinearLayout
+    private val diffChips = HashMap<CourseGenerator.Difficulty?, TextView>()
+    private lateinit var gateWidthValue: TextView
+    private lateinit var lengthValue: TextView
+    private lateinit var checkText: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         orientation = OrientationTracker(this).takeIf { it.available }
+        showContours = explore
         buildUi()
         resetCamera()
         terrain.request(BuckHill.CENTER, BuckHill.RADIUS_M)
         terrain.bind(proj, Enu(0.0, 0.0), BuckHill.RADIUS_M)
         SkiMapRepository.loadCached(this) { onSkiMap(it) }
         intent.getStringExtra(EXTRA_COURSE_FILE)?.let { n -> File(Storage.coursesDir(this), n).takeIf { it.isFile }?.let { open(it) } }
+        applyEndpointExtras(intent)
         refresh()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyEndpointExtras(intent)
+    }
+
+    /** Start or finish handed over from the 3D Mountain tab. */
+    private fun applyEndpointExtras(i: Intent) {
+        if (explore) return
+        fun pt(lat: String, lon: String) = if (i.hasExtra(lat)) GeoPoint(i.getDoubleExtra(lat, 0.0), i.getDoubleExtra(lon, 0.0)).takeIf { BuckHill.contains(it) } else null
+        val s = pt(EXTRA_START_LAT, EXTRA_START_LON); val f = pt(EXTRA_FINISH_LAT, EXTRA_FINISH_LON)
+        i.removeExtra(EXTRA_START_LAT); i.removeExtra(EXTRA_FINISH_LAT)
+        if (s == null && f == null) return
+        s?.let { start = proj.toLocal(it) }; f?.let { finish = proj.toLocal(it) }
+        afterEndpointChange(if (s != null) "start (from 3D Mountain)" else "finish (from 3D Mountain)")
+        (s ?: f)?.let { focusOn(proj.toLocal(it)) }
     }
 
     // ------------------------------------------------------------------ data
 
     private fun onTerrainChanged() {
         terrain.bind(proj, Enu(0.0, 0.0), BuckHill.RADIUS_M)
+        updateContours()
         if (start != null && finish != null && route.size <= 2 && terrain.loaded && course.gates.isEmpty()) recomputeRoute()
         refresh()
     }
@@ -191,6 +245,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         skiMap = s.map
         skiLocal = s.map.runs.map { SkiMapItem.Run(it) to it.points.map(proj::toLocal) } +
             s.map.lifts.map { SkiMapItem.Lift(it) to it.points.map(proj::toLocal) }
+        fillRunList()
         refresh()
     }
 
@@ -215,6 +270,60 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             j = i
         }
         return c
+    }
+
+    /** Elevation contours (5 m, every 25 m brighter) from the loaded terrain, built in the background. */
+    private fun updateContours() {
+        val g = terrain.ground ?: return
+        if (!showContours || contourFor === g) return
+        contourFor = g
+        routeExec.execute {
+            val t0 = System.nanoTime()
+            val ls = com.skigatehud.core.geo.Contours.build(g, Enu(0.0, 0.0), BuckHill.RADIUS_M, cellM = 5.0, intervalM = 5.0)
+                .filter { it.points.size >= 4 }
+                .map { c -> val major = c.elevationM % 25.0 == 0.0
+                    MapLine(c.points, if (major) floatArrayOf(1f, 0.93f, 0.8f) else floatArrayOf(0.85f, 0.88f, 0.9f), if (major) 1.1f else 0.6f, if (major) 0.55f else 0.3f) }
+            Log.i(LocationHub.TAG, String.format(Locale.US, "contours: %d lines in %.0f ms", ls.size, (System.nanoTime() - t0) / 1e6))
+            main.post { if (!isDestroyed && contourFor === g) { contourLines = ls; refresh() } }
+        }
+    }
+
+    fun toggleContours() { showContours = !showContours; if (showContours) updateContours() else { contourLines = emptyList(); contourFor = null }; refresh() }
+    fun toggleSkiMap() { showSkiMap = !showSkiMap; refresh() }
+
+    /** What the 3D Mountain shows for a tapped spot: real coordinates, lidar elevation, slope, nearest mapped run. */
+    fun probeDescription(e: Enu): String = buildString {
+        val p = proj.toGeo(e)
+        append(String.format(Locale.US, "%.6f, %.6f", p.lat, p.lon))
+        val el = elevationAt(e)
+        append(el?.let { String.format(Locale.US, "\nElevation %.1f m (NAVD88, lidar ground; snow not included)", it) } ?: "\nElevation: outside the terrain data")
+        terrain.ground?.let { g ->
+            g.slopeDegAt(e)?.let { append(String.format(Locale.US, "\nSlope %.0f°", it)) }
+            g.fallLineDegAt(e)?.let { append(String.format(Locale.US, " · falls towards %.0f° %s", it, compass(it))) }
+        }
+        val near = skiLocal.mapNotNull { (item, pts) -> (item as? SkiMapItem.Run)?.let { it.run to if (it.run.isArea && inside(e, pts)) 0.0 else Polyline.distanceTo(e, pts) } }
+            .minByOrNull { it.second }
+        append(when {
+            skiMap.runs.isEmpty() -> "\nNearest run: no run data (download runs)"
+            near == null -> ""
+            near.second < 1 -> "\nOn run: ${near.first.name ?: "unnamed run"}${near.first.difficulty?.let { " (${it.name.lowercase(Locale.US)})" } ?: ""}"
+            else -> String.format(Locale.US, "\nNearest run: %s%s, %.0f m away", near.first.name ?: "unnamed run",
+                near.first.difficulty?.let { " (${it.name.lowercase(Locale.US)})" } ?: "", near.second)
+        })
+        append(if (onMappedRun(e, skiLocal)) "\n✓ On mapped ski terrain" else if (skiMap.runs.isNotEmpty()) "\n⚠ Not on a mapped run" else "")
+    }
+
+    /** Reads a spot (3D Mountain), as a tap on the hill does. */
+    fun setProbe(e: Enu?) { probe = e?.takeIf { insideData(it) }; refresh() }
+
+    private fun useProbeAs(start: Boolean) {
+        val e = probe ?: run { toast("Tap the hill first."); return }
+        if (!insideData(e)) { toast("That spot is outside the Buck Hill terrain data."); return }
+        val p = proj.toGeo(e)
+        go(Section.MAP) {
+            if (start) { putExtra(EXTRA_START_LAT, p.lat); putExtra(EXTRA_START_LON, p.lon) }
+            else { putExtra(EXTRA_FINISH_LAT, p.lat); putExtra(EXTRA_FINISH_LON, p.lon) }
+        }
     }
 
     // ------------------------------------------------------------------ course actions
@@ -273,11 +382,15 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         val s = start; val f = finish
         if (s == null || f == null) { toast("Set a start and a finish on the hill first."); return }
         if (routing || route.size < 2) { if (!routing) recomputeRoute { generate() } else pendingGenerate = true; refresh(); return }
-        val sett = if (bySpacing) settings.copy(gateCount = null, spacingM = spacingSetting) else settings.copy(spacingM = null)
+        val sett = (if (bySpacing) settings.copy(gateCount = null, spacingM = spacingSetting) else settings.copy(spacingM = null))
+            .copy(lengthM = lengthTarget, difficulty = difficulty)
         val r = SlopeRouter.Route(route, Polyline.length(route), terrain.loaded, null, routeNote ?: "")
-        val res = CourseGenerator.alongRoute(r, proj, sett, terrain.ground, course.name)
+        // Gates are checked against mapped runs (and pulled towards the line to stay on them) when run data exists.
+        val onRuns = skiLocal.takeIf { skiMap.runs.isNotEmpty() }?.let { items -> { e: Enu -> onMappedRun(e, items) } }
+        val res = CourseGenerator.alongRoute(r, proj, sett, terrain.ground, course.name, onRuns)
         course = res.course.copy(hill = BuckHill.NAME)
         warnings = res.warnings
+        terrainCheck = res.terrainCheck
         selected = -1; dirty = true; mode = Mode.VIEW
         updateLocal()
         Log.i(LocationHub.TAG, "map generated: " + CourseGenerator.describe(res) + " | " + (routeNote ?: ""))
@@ -462,6 +575,9 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         countValue = Style.text(this, "", 20f, Style.TEXT, Style.CONDENSED)
         countNote = Style.text(this, "", 12f, Style.DIM).apply { gravity = Gravity.CENTER }
         widthValue = Style.text(this, "", 20f, Style.TEXT, Style.CONDENSED)
+        gateWidthValue = Style.text(this, "", 20f, Style.TEXT, Style.CONDENSED)
+        lengthValue = Style.text(this, "", 20f, Style.TEXT, Style.CONDENSED)
+        checkText = Style.text(this, "", 13f, Style.DIM).apply { id = R.id.terrainCheckText }
         colorChip = toggle("") { settings = settings.copy(firstBlue = !settings.firstBlue); regenerateIfBuilt() }
         sideChip = toggle("") { settings = settings.copy(firstRight = !settings.firstRight); regenerateIfBuilt() }
         followChip = toggle("") { followRuns = !followRuns; val rebuild = course.gates.isNotEmpty(); recomputeRoute { if (rebuild) generate() }; refresh() }
@@ -487,6 +603,17 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(directionText, lp(4))
             addView(small("Swap direction ⇅", Style.Kind.QUIET) { swapDirection() }, lp(6))
             addView(Style.caption(ctx, "2 · Settings"), lp(14))
+            addView(Style.caption(ctx, "Difficulty preset"), lp(6))
+            addView(Style.hbox(ctx).apply {
+                background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
+                id = R.id.btnDifficulty
+                (CourseGenerator.Difficulty.values().toList<CourseGenerator.Difficulty?>() + null).forEach { d ->
+                    val chip = toggle(when (d) { null -> "Custom"; CourseGenerator.Difficulty.GIANT_SLALOM -> "GS"; else -> d.label }) { applyDifficulty(d) }
+                        .apply { textSize = 13f; setPadding(Style.dp(ctx, 2), Style.dp(ctx, 8), Style.dp(ctx, 2), Style.dp(ctx, 8)) }
+                    diffChips[d] = chip
+                    addView(chip, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+            }, lp(4))
             addView(Style.hbox(ctx).apply {
                 background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
                 addView(modeCount, LinearLayout.LayoutParams(0, -2, 1f)); addView(modeSpacing, LinearLayout.LayoutParams(0, -2, 1f))
@@ -496,11 +623,16 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(countNote, lp(2))
             addView(Style.caption(ctx, "Course width (gate offset)"), lp(8))
             addView(stepper({ stepWidth(-2.0) }, widthValue, { stepWidth(2.0) }), lp(4))
+            addView(Style.caption(ctx, "Gate width (between poles)"), lp(8))
+            addView(stepper({ stepGateWidth(-0.5) }, gateWidthValue, { stepGateWidth(0.5) }), lp(4))
+            addView(Style.caption(ctx, "Course length"), lp(8))
+            addView(stepper({ stepLength(-1) }, lengthValue, { stepLength(1) }), lp(4))
             addView(pair(colorChip, sideChip), lp(8))
             addView(followChip, lp(6))
             addView(btnGenerate, lp(10))
             addView(Style.caption(ctx, "3 · Course"), lp(14))
             addView(Style.card(ctx, 10).apply { addView(statsText) }, lp(6))
+            addView(checkText, lp(6))
             addView(warnText, lp(6))
             addView(pair(btnAddGate, btnDelete), lp(6))
             addView(tapKindChip, lp(6))
@@ -512,9 +644,10 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(Style.text(ctx, "✓ verified on site · ≈ surveyed, low accuracy · ~ estimated on map · ○ planned", 12f, Style.DIM), lp(6))
             addView(gateList, lp(6))
             addView(Style.caption(ctx, "4 · Save"), lp(14))
-            addView(Style.button(ctx, "Save course", null, Style.Kind.PRIMARY, 52) { save() }.apply { id = R.id.btnMapSave }, lp(6))
+            addView(Style.button(ctx, "Preview & save", null, Style.Kind.PRIMARY, 52) { openPreview() }.apply { id = R.id.btnMapSave }, lp(6))
             addView(pair(small("Saved courses") { savedDialog() }, small("New") { newCourse() }), lp(6))
             addView(Style.caption(ctx, "Preview"), lp(14))
+            addView(small("AR preview for the glasses") { openArPreview() }, lp(6))
             addView(small("Camera preview (approximate)") { openCameraPreview() }, lp(6))
             addView(small("Open in Gate Editor", Style.Kind.QUIET) { openInEditor() }, lp(6))
             addView(Style.caption(ctx, "Map data"), lp(14))
@@ -522,11 +655,171 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(pair(small("Download runs", Style.Kind.QUIET) { downloadSkiMap() }.apply { id = R.id.btnMapDownload }, small("Sources", Style.Kind.QUIET) { showSources() }), lp(6))
             addView(Style.text(ctx, getString(R.string.map_disclaimer), 12f, Style.YELLOW), lp(12))
         }
+        previewText = Style.text(this, "", 14f, Style.TEXT).apply { setLineSpacing(Style.dp(ctx, 2).toFloat(), 1f) }
+        previewTable = Style.text(this, "", 12f, Style.TEXT, android.graphics.Typeface.MONOSPACE).apply { id = R.id.previewTable; setLineSpacing(Style.dp(ctx, 3).toFloat(), 1f) }
+        orbitChip = toggle("") { orbit = !orbit; refresh() }
+        previewPanel = Style.vbox(this).apply {
+            val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
+            addView(Style.caption(ctx, "Course preview · not saved yet", Style.YELLOW))
+            addView(Style.text(ctx, "", 22f, Style.TEXT, Style.CONDENSED).also { previewTitle = it }, lp(4))
+            addView(Style.card(ctx, 10).apply { addView(previewText) }, lp(8))
+            addView(orbitChip, lp(8))
+            addView(Style.caption(ctx, "Gates · lat, lon · elevation · from previous · height change"), lp(12))
+            addView(previewTable, lp(4))
+            addView(Style.button(ctx, "Save course", null, Style.Kind.PRIMARY, 56) { closePreview(); save() }.apply { id = R.id.btnConfirmSave }, lp(12))
+            addView(small("Back to editing") { closePreview() }, lp(6))
+            addView(Style.text(ctx, getString(R.string.map_disclaimer), 12f, Style.YELLOW), lp(12))
+        }
+        val chosen = if (explore) explorePanel() else panel
+        editPanel = chosen
+        panelScroll = ScrollView(ctx).apply { setBackgroundColor(Style.SURFACE); addView(chosen) }
         setSectionContent(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(scene, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(ScrollView(ctx).apply { setBackgroundColor(Style.SURFACE); addView(panel) }, LinearLayout.LayoutParams(Style.dp(ctx, 290), -1))
+            addView(panelScroll, LinearLayout.LayoutParams(Style.dp(ctx, 290), -1))
         })
+    }
+
+    private lateinit var previewTitle: TextView
+
+    /** 3D Mountain side panel: read a spot, hand it to the Course Creator, layers, runs. */
+    private fun explorePanel(): View {
+        val ctx = this
+        fun small(label: String, kind: Style.Kind = Style.Kind.SECONDARY, onClick: () -> Unit) =
+            Style.button(this, label, null, kind, 48) { onClick() }.apply { textSize = 15f; setPadding(Style.dp(ctx, 6), 0, Style.dp(ctx, 6), 0) }
+        fun chip(onClick: () -> Unit) = Style.text(ctx, "", 14f, Style.TEXT, Style.MEDIUM).apply {
+            gravity = Gravity.CENTER; val p = Style.dp(ctx, 8); setPadding(p, p, p, p); isClickable = true; setOnClickListener { onClick() }
+            background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
+        }
+        probeText = Style.text(this, "Tap anywhere on the hill to read its real coordinates, elevation and slope.", 14f, Style.TEXT).apply {
+            id = R.id.probeText; setLineSpacing(Style.dp(ctx, 2).toFloat(), 1f)
+        }
+        layerChip = chip { toggleSkiMap() }
+        contourChip = chip { toggleContours() }
+        runList = Style.vbox(this)
+        return Style.vbox(this).apply {
+            val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
+            addView(Style.caption(ctx, "${BuckHill.NAME} · ${BuckHill.PLACE}", Style.GATE_BLUE))
+            addView(Style.text(ctx, "3D Mountain", 24f, Style.TEXT, Style.CONDENSED), lp(4))
+            addView(Style.text(ctx, "Real lidar terrain. 1 finger pans · 2 fingers zoom, twist to rotate, slide up/down to tilt.", 13f, Style.DIM), lp(4))
+            addView(Style.caption(ctx, "Spot"), lp(14))
+            addView(Style.card(ctx, 10).apply { addView(probeText) }, lp(6))
+            addView(Style.hbox(ctx).apply {
+                addView(small("Use as start", Style.Kind.PRIMARY) { useProbeAs(true) }.apply { id = R.id.btnUseAsStart }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(small("Use as finish") { useProbeAs(false) }.apply { id = R.id.btnUseAsFinish }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
+            }, lp(6))
+            addView(Style.text(ctx, "Opens the Course Creator with this spot set.", 12f, Style.DIM), lp(4))
+            addView(Style.caption(ctx, "Layers"), lp(14))
+            addView(layerChip, lp(6))
+            addView(contourChip, lp(6))
+            addView(Style.text(ctx, "Runs: green easy · blue intermediate · black advanced · lifts amber", 12f, Style.DIM), lp(4))
+            addView(Style.caption(ctx, "Runs on the map"), lp(14))
+            addView(runList, lp(4))
+            addView(Style.caption(ctx, "Map data"), lp(14))
+            (runsText.parent as? android.view.ViewGroup)?.removeView(runsText) // shared with the (unused) creator panel
+            addView(runsText, lp(4))
+            addView(Style.hbox(ctx).apply {
+                addView(small("Download runs", Style.Kind.QUIET) { downloadSkiMap() }.apply { id = R.id.btnMapDownload }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(small("Sources", Style.Kind.QUIET) { showSources() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
+            }, lp(6))
+            addView(Style.text(ctx, getString(R.string.map_disclaimer), 12f, Style.YELLOW), lp(12))
+        }
+    }
+
+    private fun fillRunList() {
+        if (!::runList.isInitialized) return
+        runList.removeAllViews()
+        val named = skiLocal.mapNotNull { (item, pts) -> (item as? SkiMapItem.Run)?.let { it.run to pts } }
+            .sortedWith(compareBy({ it.first.name == null }, { it.first.name ?: "" }))
+        if (named.isEmpty()) { runList.addView(Style.text(this, "No run data yet.", 13f, Style.DIM)); return }
+        for ((run, pts) in named) {
+            val c = runColor(run.difficulty)
+            runList.addView(Style.text(this, "●  ${run.name ?: "Unnamed run"}" + (run.difficulty?.let { " · ${it.name.lowercase(Locale.US)}" } ?: ""), 14f, Style.TEXT, Style.MEDIUM).apply {
+                val p = Style.dp(this@HillMapActivity, 6); setPadding(p, p, p, p)
+                text = android.text.SpannableString(text).apply { setSpan(android.text.style.ForegroundColorSpan(Color.rgb((c[0] * 255).toInt(), (c[1] * 255).toInt(), (c[2] * 255).toInt()).let { if (run.difficulty?.let { d -> d >= RunDifficulty.ADVANCED } == true) Color.WHITE else it }), 0, 1, 0) }
+                isClickable = true
+                setOnClickListener { val m = if (pts.size >= 2) Polyline.at(pts, Polyline.length(pts) / 2).first else pts.first(); probe = m; focusOn(m); refresh() }
+            })
+        }
+    }
+
+    // ---- preview before saving
+
+    fun openPreview() {
+        if (course.gates.isEmpty()) { toast("Generate or add gates before saving."); return }
+        previewing = true; orbit = true
+        courseView()
+        panelScroll.removeAllViews(); panelScroll.addView(previewPanel); panelScroll.scrollTo(0, 0)
+        refresh()
+    }
+
+    fun closePreview() {
+        if (!previewing) return
+        previewing = false; orbit = false
+        panelScroll.removeAllViews(); editPanel?.let { panelScroll.addView(it) }
+        refresh()
+    }
+
+    private fun previewCourse(): GeoCourse = course.copy(start = start?.let { proj.toGeo(it).copy(altM = elevationAt(it)) },
+        finish = finish?.let { proj.toGeo(it).copy(altM = elevationAt(it)) })
+
+    private fun fillPreview() {
+        val c = previewCourse()
+        val sm = com.skigatehud.core.geo.CoursePreview.of(c)
+        previewTitle.text = c.name
+        previewText.text = buildString {
+            append("${c.gates.size} gates (red/blue alternating) · ${Ui.distance(sm.lengthM)} start to finish (map distance)")
+            sm.spacingAvgM?.let { append(String.format(Locale.US, "\nSpacing %.0f m avg (%.0f–%.0f m)", it, sm.spacingMinM, sm.spacingMaxM)) }
+            append("\nGate width ${String.format(Locale.US, "%.1f", c.gates.first().widthM)} m between poles")
+            c.start?.let { append(String.format(Locale.US, "\nStart %.6f, %.6f · %s", it.lat, it.lon, it.altM?.let { a -> "%.1f m".format(Locale.US, a) } ?: "elevation unknown")) }
+            c.finish?.let { append(String.format(Locale.US, "\nFinish %.6f, %.6f · %s", it.lat, it.lon, it.altM?.let { a -> "%.1f m".format(Locale.US, a) } ?: "elevation unknown")) }
+            sm.dropM?.let { append(String.format(Locale.US, "\nVertical drop %.1f m", it)) }
+            sm.steepestDeg?.let { append(String.format(Locale.US, " · steepest section %.0f°", it)) }
+            if (sm.dropM == null) append("\nElevation: unknown (terrain not loaded)")
+            append("\n").append(liveTerrainCheck())
+            append("\nElevations: ${terrain.last?.source ?: "terrain data"} (bare ground, no snow).")
+        }
+        previewTable.text = buildString {
+            c.start?.let { append(String.format(Locale.US, " S  start %.6f, %.6f  %s\n", it.lat, it.lon, it.altM?.let { a -> "%.1f m".format(Locale.US, a) } ?: "")) }
+            sm.rows.forEach { append(sm.formatRow(it)).append("  ").append(it.gate.status.short).append('\n') }
+            c.finish?.let { append(String.format(Locale.US, " F  finish %.6f, %.6f  %s", it.lat, it.lon, it.altM?.let { a -> "%.1f m".format(Locale.US, a) } ?: "")) }
+        }
+        orbitChip.text = if (orbit) "Rotating the 3D view ⟳ (tap to stop)" else "Rotate the 3D view ⟳"
+        orbitChip.background = Style.rounded(if (orbit) Style.SURFACE2 else Style.SURFACE, 12f, this, Style.STROKE)
+    }
+
+    /** Ski-terrain check of the gates as they are now (after any hand edits). */
+    fun liveTerrainCheck(): String {
+        if (skiMap.runs.isEmpty()) return "Ski-terrain check: not done (no run data; download runs first)"
+        val off = local.indices.filter { !onMappedRun(local[it], skiLocal) }
+        return if (off.isEmpty()) "Ski-terrain check: all ${local.size} gates on mapped runs" +
+            (if (terrainCheck.pulledIn.isNotEmpty()) " (${terrainCheck.pulledIn.size} pulled towards the line)" else "")
+        else "⚠ Ski-terrain check: gate ${off.joinToString(", ") { "${it + 1}" }} not on a mapped run"
+    }
+
+    fun applyDifficulty(d: CourseGenerator.Difficulty?) {
+        difficulty = d
+        if (d != null) { bySpacing = true; spacingSetting = d.spacingM; settings = settings.copy(courseWidthM = d.courseWidthM) }
+        regenerateIfBuilt()
+    }
+
+    fun stepGateWidth(d: Double) {
+        settings = settings.copy(gateWidthM = (settings.gateWidthM + d).coerceIn(2.0, 8.0))
+        if (course.gates.isNotEmpty()) { course = course.copy(gates = course.gates.map { it.copy(widthM = settings.gateWidthM) }); dirty = true }
+        refresh()
+    }
+
+    fun stepLength(d: Int) {
+        val full = route.takeIf { it.size >= 2 }?.let { Polyline.length(it) }
+        val cur = lengthTarget ?: full?.let { kotlin.math.floor(it / LENGTH_STEP_M) * LENGTH_STEP_M + if (d < 0) LENGTH_STEP_M else 0.0 } ?: 300.0
+        val next = cur + d * LENGTH_STEP_M
+        lengthTarget = when {
+            next < MIN_LENGTH_M -> MIN_LENGTH_M
+            full != null && next >= full -> null
+            full == null && next > 1500 -> null
+            else -> next
+        }
+        regenerateIfBuilt()
     }
 
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@HillMapActivity, top) }
@@ -534,12 +827,13 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun setMode(m: Mode) { mode = m; refresh() }
 
     private fun stepCount(d: Int) {
+        if (bySpacing) difficulty = null
         if (bySpacing) spacingSetting = (spacingSetting + d * 2).coerceIn(CourseGenerator.MIN_SPACING_M, CourseGenerator.MAX_SPACING_M)
         else settings = settings.copy(gateCount = ((settings.gateCount ?: 12) + d).coerceIn(CourseGenerator.MIN_GATES, GeoCourse.MAX_GATES))
         regenerateIfBuilt()
     }
 
-    private fun stepWidth(d: Double) { settings = settings.copy(courseWidthM = (settings.courseWidthM + d).coerceIn(0.0, 30.0)); regenerateIfBuilt() }
+    private fun stepWidth(d: Double) { difficulty = null; settings = settings.copy(courseWidthM = (settings.courseWidthM + d).coerceIn(0.0, 30.0)); regenerateIfBuilt() }
 
     /** Settings apply at once to a generated course; hand-edited gates are replaced only after asking. */
     private var handEdited = false
@@ -549,6 +843,15 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
 
     fun refresh() {
         if (!::nameText.isInitialized) return
+        if (explore) refreshExplore()
+        for ((d, chip) in diffChips) segment(chip, d == difficulty)
+        gateWidthValue.text = String.format(Locale.US, "%.1f m", settings.gateWidthM)
+        val fullLen = route.takeIf { it.size >= 2 }?.let { Polyline.length(it) }
+        lengthValue.text = lengthTarget?.let { String.format(Locale.US, "%.0f m", it) } ?: (fullLen?.let { String.format(Locale.US, "Full line · %.0f m", it) } ?: "Full line")
+        checkText.text = if (course.gates.isEmpty()) "" else liveTerrainCheck()
+        checkText.setTextColor(if (checkText.text.startsWith("⚠")) Style.YELLOW else if (skiMap.runs.isEmpty()) Style.DIM else Style.GREEN)
+        checkText.visibility = if (course.gates.isEmpty()) View.GONE else View.VISIBLE
+        if (previewing) fillPreview()
         nameText.text = course.name + if (dirty) "  •" else ""
         val tg = terrain.ground
         val s = start; val f = finish
@@ -646,6 +949,13 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         dataText.setTextColor(terrain.level.color)
     }
 
+    private fun refreshExplore() {
+        if (!::probeText.isInitialized) return
+        probe?.let { probeText.text = probeDescription(it) }
+        layerChip.text = if (showSkiMap) "Ski trails & lifts: shown" else "Ski trails & lifts: hidden"
+        contourChip.text = if (showContours) "Elevation contours (5 m): shown" else "Elevation contours (5 m): hidden"
+    }
+
     private fun highlight(b: Button, on: Boolean) {
         b.background = Style.rounded(if (on) Style.GREEN else Style.SURFACE2, 14f, this, if (on) null else Style.STROKE)
         b.setTextColor(if (on) Color.parseColor("#06140E") else Style.TEXT)
@@ -712,6 +1022,10 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
 
     override fun onResume() {
         super.onResume()
+        // Terrain source changed in Settings: reload the built-in tiles.
+        terrain.last?.takeIf { it.builtIn && it.source != com.skigatehud.app.terrain.TerrainRepository.buckHillLidar.sourceShort }?.let {
+            contourFor = null; terrain.request(BuckHill.CENTER, BuckHill.RADIUS_M, force = true)
+        }
         glView.onResume()
         orientation?.start()
         if (LocationHub.hasPermission(this)) LocationHub.acquire(this, this)
@@ -737,11 +1051,19 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         val g = terrain.ground ?: com.skigatehud.core.geo.HillModel.FLAT
         val lines = ArrayList<MapLine>()
         val w = (camDist / 260.0).coerceIn(0.6, 5.0).toFloat()
-        for ((item, pts) in skiLocal) when (item) {
+        if (orbit && android.os.SystemClock.uptimeMillis() - lastTouchMs > 1500) camYaw += 0.25
+        if (showContours) lines += contourLines
+        if (showSkiMap) for ((item, pts) in skiLocal) when (item) {
             is SkiMapItem.Run -> lines += MapLine(if (item.run.isArea) pts else pts, runColor(item.run.difficulty), if (item.run.isArea) w * 0.6f else w, if (item.run.isArea) 0.55f else 0.85f)
             is SkiMapItem.Lift -> lines += MapLine(pts, floatArrayOf(0.95f, 0.78f, 0.2f), (w * 0.35f).coerceAtLeast(0.25f), 0.95f, elevatedM = 8.0)
         }
         if (route.size >= 2) lines += MapLine(route, floatArrayOf(0.97f, 0.97f, 0.97f), w * 0.8f, 0.95f)
+        probe?.let { c ->
+            val r = (camDist / 60.0).coerceIn(3.0, 25.0)
+            lines += MapLine((0..24).map { k -> val a = 2 * Math.PI * k / 24; Enu(c.east + r * Math.sin(a), c.north + r * Math.cos(a)) }, floatArrayOf(1f, 0.55f, 0.1f), w * 0.5f, 1f)
+            lines += MapLine(listOf(Enu(c.east - r, c.north), Enu(c.east + r, c.north)), floatArrayOf(1f, 0.55f, 0.1f), w * 0.3f, 1f)
+            lines += MapLine(listOf(Enu(c.east, c.north - r), Enu(c.east, c.north + r)), floatArrayOf(1f, 0.55f, 0.1f), w * 0.3f, 1f)
+        }
         // Position uncertainty on the ground: survey ± for surveyed gates, an assumed 5 m (dim) for map estimates.
         course.gates.forEachIndexed { i, gt ->
             val r = gt.uncertaintyM ?: if (gt.source == GateSource.MAP_ESTIMATE) com.skigatehud.core.cam.GeoArPreview.ESTIMATE_ASSUMED_M else return@forEachIndexed
@@ -759,7 +1081,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             gateScale = gateScale, realisticGates = true)
         // Redraw only when something visible changed (or a selected gate pulses): the lidar mesh is
         // large, and a static map needs no 60 fps.
-        val key = listOf(camera, course, selected, viewer, terrain.mesh, route, skiLocal, start, finish, locked)
+        val key = listOf(camera, course, selected, viewer, terrain.mesh, route, skiLocal, start, finish, locked, contourLines, showContours, showSkiMap, probe)
         val changed = key.size != lastKey.size || key.indices.any { key[it] !== lastKey[it] && key[it] != lastKey[it] }
         if (changed || selected >= 0) {
             lastKey = key
@@ -859,6 +1181,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
                 }
             }
             Mode.VIEW -> {
+                if (explore) { setProbe(e); if (e != null && probe == null) toast("That spot is outside the Buck Hill terrain data."); return }
                 val g = gateAt(x, y)
                 select(g)
             }
@@ -875,6 +1198,7 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
 
     fun onSceneTouch(e: MotionEvent): Boolean {
         if (locked) return true
+        lastTouchMs = android.os.SystemClock.uptimeMillis()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; lastX = e.x; lastY = e.y; moved = false; multi = false
@@ -1028,6 +1352,12 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = beforeLeave { @Suppress("DEPRECATION") super.onBackPressed() }
 
+    private fun openArPreview() {
+        if (course.gates.isEmpty()) { toast("Generate a course first."); return }
+        if (dirty || savedFile == null) { toast("Save the course first, so the AR preview can open it."); return }
+        go(Section.AR) { putExtra(EXTRA_COURSE_FILE, savedFile!!.name) }
+    }
+
     private fun openCameraPreview() {
         if (course.gates.isEmpty()) { toast("Generate a course first."); return }
         if (dirty || savedFile == null) { toast("Save the course first, so the preview can open it."); return }
@@ -1044,7 +1374,9 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun showSources() {
         val body = TextView(this).apply {
             val p = Style.dp(context, 20); setPadding(p, Style.dp(context, 8), p, p); textSize = 13f
-            text = BuckHill.ATTRIBUTION + "\n\n" + SkiMap.ATTRIBUTION + ". Downloaded through the Overpass API (overpass-api.de); " +
+            val lidar = com.skigatehud.app.terrain.TerrainRepository.buckHillLidar
+            text = "In use now: ${lidar.label} (change in Settings).\n\n" + BuckHill.ATTRIBUTION + "\n\n" + BuckHill.DNR_ATTRIBUTION + "\n\n" +
+                SkiMap.ATTRIBUTION + ". Downloaded through the Overpass API (overpass-api.de, or the kumi.systems / private.coffee mirrors when it fails); " +
                 "only tags as mapped are shown: unnamed runs stay unnamed.\n\nTerrain outside Buck Hill (other screens): " + com.skigatehud.app.terrain.TerrainRepository.ATTRIBUTION_SHORT
         }
         AlertDialog.Builder(this).setTitle("Map data sources").setView(ScrollView(this).apply { addView(body) }).setPositiveButton("Close", null).show()
@@ -1169,5 +1501,9 @@ class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         private val routeExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "route").apply { isDaemon = true } }
         const val FOV = 45f
         const val EXTRA_COURSE_FILE = "course_file"
+        const val EXTRA_START_LAT = "start_lat"; const val EXTRA_START_LON = "start_lon"
+        const val EXTRA_FINISH_LAT = "finish_lat"; const val EXTRA_FINISH_LON = "finish_lon"
+        const val LENGTH_STEP_M = 20.0
+        const val MIN_LENGTH_M = 60.0
     }
 }

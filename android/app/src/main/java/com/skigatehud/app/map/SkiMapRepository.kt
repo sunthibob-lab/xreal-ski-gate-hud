@@ -23,6 +23,12 @@ import java.util.concurrent.Executors
 object SkiMapRepository {
     private const val TAG = "SkiGateHud"
     const val ENDPOINT = "https://overpass-api.de/api/interpreter"
+    /**
+     * Public Overpass instances tried in order when the main one fails or answers with an error
+     * page (all serve the same OpenStreetMap data under ODbL; see the Overpass API wiki's list of
+     * public instances).
+     */
+    val ENDPOINTS = listOf(ENDPOINT, "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter")
 
     data class State(val map: SkiMap, val source: String, val error: String?, val loading: Boolean)
 
@@ -80,8 +86,22 @@ object SkiMapRepository {
 
     private fun post(r: () -> Unit) = Handler(Looper.getMainLooper()).post(r)
 
+    /** Tries each server in [ENDPOINTS]; the first JSON answer wins. Throws the last error. */
     private fun httpPost(q: String): String {
-        val c = URL(ENDPOINT).openConnection() as HttpURLConnection
+        var last: Exception? = null
+        for (url in ENDPOINTS) {
+            try {
+                val body = httpPost(url, q)
+                if (body.trimStart().startsWith("{")) return body
+                last = IOException("${URL(url).host} answered with an error page instead of data")
+            } catch (e: Exception) { last = e }
+            Log.w(TAG, "osm server $url failed: ${last?.message}")
+        }
+        throw last ?: IOException("no OpenStreetMap server")
+    }
+
+    private fun httpPost(endpoint: String, q: String): String {
+        val c = URL(endpoint).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 40_000
         c.requestMethod = "POST"; c.doOutput = true
         c.setRequestProperty("User-Agent", "SkiGateHud (Android; course planning)")

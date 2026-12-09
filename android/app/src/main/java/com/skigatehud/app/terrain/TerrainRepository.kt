@@ -63,6 +63,10 @@ object TerrainRepository {
     /** Tests can switch the built-in Buck Hill tiles off to exercise the download path. */
     @Volatile var useBuiltIn = true
 
+    /** Which of the two built-in Buck Hill lidar surveys to use (Settings). */
+    @Volatile var buckHillLidar: BuckHill.Lidar = BuckHill.Lidar.USGS_2022
+        set(v) { if (v != field) { field = v; synchronized(memory) { memory.clear() } } }
+
     fun tilesFor(center: GeoPoint, radiusM: Double, zoom: Int = zoomFor(radiusM), maxTiles: Int = MAX_TILES): List<TileId> {
         val sw = Geo.destination(Geo.destination(center, 180.0, radiusM), 270.0, radiusM)
         val ne = Geo.destination(Geo.destination(center, 0.0, radiusM), 90.0, radiusM)
@@ -92,21 +96,22 @@ object TerrainRepository {
      */
     fun loadBuiltIn(ctx: Context, center: GeoPoint, radiusM: Double): Result {
         val ids = tilesFor(center, radiusM, BuckHill.ZOOM, maxTiles = 64)
+        val lidar = buckHillLidar
         val tiles = ArrayList<DemTile>()
         var failed = 0
         for (id in ids) {
             val mem = synchronized(memory) { memory[id] }
             if (mem != null) { tiles += mem; continue }
             val t = if (BuckHill.hasTile(id)) runCatching {
-                ctx.assets.open("${BuckHill.ASSET_DIR}/${id.z}/${id.x}/${id.y}.png").use { decode(id, it.readBytes()) }
+                ctx.assets.open("${lidar.assetDir}/${id.z}/${id.x}/${id.y}.png").use { decode(id, it.readBytes()) }
             }.getOrNull() else null
             if (t == null) { failed++; continue }
             synchronized(memory) { memory[id] = t }
             tiles += t
         }
-        Log.i(TAG, "terrain built-in Buck Hill z${BuckHill.ZOOM} wanted=${ids.size} loaded=${tiles.size} outside=$failed")
+        Log.i(TAG, "terrain built-in Buck Hill ${lidar.name} z${BuckHill.ZOOM} wanted=${ids.size} loaded=${tiles.size} outside=$failed")
         return Result(if (tiles.isEmpty()) null else Dem(BuckHill.ZOOM, tiles), BuckHill.ZOOM, ids.size, tiles.size, 0, failed,
-            if (failed > 0) "outside the built-in Buck Hill area" else null, BuckHill.SOURCE_SHORT, builtIn = true)
+            if (failed > 0) "outside the built-in Buck Hill area" else null, lidar.sourceShort, builtIn = true)
     }
 
     /** Loads cached tiles and (if [download]) fetches the missing ones. Call off the main thread. */

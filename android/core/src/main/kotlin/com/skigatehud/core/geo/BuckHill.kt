@@ -40,4 +40,25 @@ object BuckHill {
 Modification made by this app: the 1 m UTM grid was bilinearly resampled to Web-Mercator zoom-17 tiles (about 0.85 m per pixel here) and stored in Terrarium PNG encoding (1/256 m steps). No values were edited, smoothed or filled. The USGS has not reviewed or endorsed this app.
 
 What it shows: the bare ground surface at the time of the lidar flight, without snow, trees or buildings. Snow depth, grooming, terrain-park features and later earthworks are not in it. Elevations are typically accurate to about 10 cm vertically under open ground, but the app's terrain mesh uses a few metres between points."""
+
+    /** Asset folder of the Minnesota DNR 2011 lidar tiles (same tile range and encoding). */
+    const val DNR_ASSET_DIR = "terrain/buckhill_dnr"
+
+    const val DNR_SOURCE_SHORT = "MN DNR 2011 lidar, built in"
+
+    const val DNR_ATTRIBUTION = """Buck Hill terrain (alternative): Minnesota Department of Natural Resources, Twin Cities metro lidar 2011, Dakota County tiles 4342-09-23_c and 4342-09-24_d (resources.gisdata.mn.gov/pub/data/elevation/lidar/county/dakota; NAD83 / UTM 15N, NAVD88 metres). MNDNR contributed data to this product. Used under the MNDNR General Geographic Data License Agreement: provided "as is" without warranty; not sold.
+
+Modification made by this app: ground points (ASPRS classes 2 and 8) were averaged into a 1-metre grid. 71.6 % of cells over the map area contain ground points; the remaining 28.4 % (under buildings, trees and water) were filled by averaging neighbouring ground cells. The grid was then resampled to the same zoom-17 Terrarium tiles as the USGS data. MNDNR has not reviewed or endorsed this app.
+
+Agreement with the newer USGS 2022–23 lidar inside the map circle: mean difference −0.02 m, RMS 0.39 m, 97.6 % of points within 1 m. Larger differences are earthworks or vegetation changes between 2011 and 2022."""
+
+    /** The two lidar surveys built into the app. Both cover exactly the same tiles. */
+    enum class Lidar(val label: String, val assetDir: String, val sourceShort: String, val attribution: String) {
+        USGS_2022("USGS 3DEP 2022–23 (newest)", ASSET_DIR, SOURCE_SHORT, ATTRIBUTION),
+        DNR_2011("Minnesota DNR 2011", DNR_ASSET_DIR, DNR_SOURCE_SHORT, DNR_ATTRIBUTION);
+
+        companion object {
+            fun parse(name: String?) = values().firstOrNull { it.name == name } ?: USGS_2022
+        }
+    }
 }

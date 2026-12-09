@@ -68,16 +68,36 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         terrainMesh = null; terrainVao = 0 // a new GL context: buffers are gone
     }
 
+    private var surfaceW = 1
+    private var surfaceH = 1
+
     override fun onSurfaceChanged(unused: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
+        surfaceW = width; surfaceH = height
         aspect = if (height > 0) width.toFloat() / height else 1f
     }
 
     override fun onDrawFrame(unused: GL10?) {
+        GLES30.glViewport(0, 0, surfaceW, surfaceH)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val animTime = (SystemClock.elapsedRealtime() - startMs) / 1000.0
         val frame = frameSource(animTime)
+        if (frame.stereoIpdM <= 0f) { drawView(frame, frame.camera, aspect); return }
+        // Side by side: each eye gets half the width, the camera shifted half the eye distance sideways.
         val c = frame.camera
+        var rx = c.targetZ - c.eyeZ; var rz = -(c.targetX - c.eyeX) // right = forward × up (up = +Y)
+        val len = kotlin.math.sqrt(rx * rx + rz * rz).takeIf { it > 1e-6f } ?: 1f
+        rx = -rx / len; rz = -rz / len
+        val half = surfaceW / 2
+        for ((k, side) in floatArrayOf(-0.5f, 0.5f).withIndex()) {
+            GLES30.glViewport(k * half, 0, half, surfaceH)
+            val dx = rx * side * frame.stereoIpdM; val dz = rz * side * frame.stereoIpdM
+            drawView(frame, c.copy(eyeX = c.eyeX + dx, eyeZ = c.eyeZ + dz, targetX = c.targetX + dx, targetZ = c.targetZ + dz),
+                if (surfaceH > 0) half.toFloat() / surfaceH else 1f)
+        }
+    }
+
+    private fun drawView(frame: SceneFrame, c: com.skigatehud.core.CameraPose, aspect: Float) {
         Mat4.perspective(frame.fovYDeg, aspect, SceneStyle.NEAR, frame.far, proj)
         Mat4.lookAt(c.eyeX, c.eyeY, c.eyeZ, c.targetX, c.targetY, c.targetZ, c.upX, c.upY, c.upZ, view)
         Mat4.multiply(proj, view, viewProj)

@@ -132,4 +132,22 @@ class RealGateTest {
         assertEquals(0.0, GeoArPreview.gateErrorM(c.gates[2]), 0.0)
         assertTrue(abs(GeoArPreview.positionErrorM(3.0, 4.0) - 5.0) < 1e-9)
     }
+
+    @Test fun courseTimeOnlyWhenEveryGateIsReachedInOrder() {
+        val proj = LocalProjection(GeoPoint(44.7240, -93.2855))
+        val gates = (0 until 4).map { i -> GeoGate(proj.toGeo(Enu(if (i % 2 == 0) -3.0 else 3.0, -20.0 * (i + 1))), if (i % 2 == 0) com.skigatehud.core.GateColor.RED else com.skigatehud.core.GateColor.BLUE, source = GateSource.PLANNED) }
+        val c = GeoCourse("t", gates)
+        // Straight down the line, 1 fix per second, 5 m per fix: gate 1 at t=4 s, gate 4 at t=16 s.
+        val down = run((0..20).map { proj.toGeo(Enu(0.0, -5.0 * it)) to 4.0 })
+        val r = CourseTrackComparison.compare(c, down)
+        assertEquals(12.0, r.courseTimeS!!, 0.01)
+        assertEquals(1.0, r.fixIntervalS!!, 1e-9)
+        // Up the hill (reverse order): no time.
+        assertEquals(null, CourseTrackComparison.compare(c, run((0..20).map { proj.toGeo(Enu(0.0, -100.0 + 5.0 * it)) to 4.0 })).courseTimeS)
+        // Stops halfway: no time.
+        assertEquals(null, CourseTrackComparison.compare(c, run((0..8).map { proj.toGeo(Enu(0.0, -5.0 * it)) to 4.0 })).courseTimeS)
+        val best = CourseTimes.of(c, listOf("a" to down, "b" to run((0..20).map { proj.toGeo(Enu(0.0, -6.0 * it)) to 4.0 })))
+        assertEquals(listOf("b", "a"), best.map { it.runId })
+        assertEquals("10.0 s ±1.0 s", best.first().describe())
+    }
 }

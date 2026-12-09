@@ -101,12 +101,14 @@ class RunsActivity : SectionActivity() {
             addView(Style.text(context, "Loading runs…", 16f, Style.DIM).apply { setPadding(Style.dp(context, 12), 0, 0, 0) })
         })
         val files = Storage.listRuns(this)
+        val course = Storage.selectedCourse(this)
         io.execute {
             var bad = 0
+            val loaded = ArrayList<Pair<String, com.skigatehud.core.gps.RecordedRun>>()
             val res = try {
                 files.mapNotNull { f ->
                     val run = runCatching { Storage.load(f).run }.getOrNull()
-                    if (run == null) { bad++; null } else RunSummary.of(f.absolutePath, run)
+                    if (run == null) { bad++; null } else { loaded += f.absolutePath to run; RunSummary.of(f.absolutePath, run) }
                 }
             } catch (e: Exception) {
                 android.util.Log.w(com.skigatehud.app.gps.LocationHub.TAG, "history load failed", e)
@@ -117,6 +119,10 @@ class RunsActivity : SectionActivity() {
                 if (isDestroyed) return@post
                 loading = false
                 summaries = res; unreadable = bad
+                timesCourse = course
+                courseTimes = course?.takeIf { it.gates.size >= 2 }?.let { c ->
+                    com.skigatehud.core.geo.CourseTimes.of(c, loaded.filter { !it.second.name.startsWith(DemoData.PREFIX) })
+                } ?: emptyList()
                 compare.retainAll(res.map { it.id }.toSet())
                 renderList(); renderPanel()
             }
@@ -129,6 +135,10 @@ class RunsActivity : SectionActivity() {
         list.addView(Style.text(this, "Could not load your runs: ${e.message ?: e.javaClass.simpleName}", 16f, Style.RED))
         list.addView(Style.button(this, "Try again", null, Style.Kind.SECONDARY, 48) { load() })
     }
+
+    /** Selected course and its best gate-1-to-last-gate times (GPS estimates). */
+    var timesCourse: com.skigatehud.core.geo.GeoCourse? = null; private set
+    var courseTimes: List<com.skigatehud.core.geo.CourseTimes.Entry> = emptyList(); private set
 
     private fun isDemo(r: RunSummary) = r.name.startsWith(DemoData.PREFIX)
     /** Runs that count for bests and progress: real recordings only. */
@@ -233,6 +243,21 @@ class RunsActivity : SectionActivity() {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
         panel.addView(row(best("Longest run", pb.distance, { it.distanceM }, "m"), best("Most descent ≈", pb.descent, { it.totalDescentM }, "m")),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+
+        val tc = timesCourse
+        heading("Course best times" + (tc?.let { " · ${it.name}" } ?: ""), when {
+            tc == null -> "Select a course (Course Creator or Gate Editor) to see times on it."
+            courseTimes.isEmpty() -> "No recorded run came near every gate of this course in order (within ${com.skigatehud.core.geo.CourseTrackComparison.NEAR_M.toInt()} m)."
+            else -> "Gate 1 → gate ${tc.gates.size}, estimated from GPS (closest approach to each gate). ± is one GPS fix interval."
+        })
+        courseTimes.take(5).forEachIndexed { i, e ->
+            panel.addView(Style.hbox(this).apply {
+                addView(Style.text(context, "${i + 1}", 18f, if (i == 0) Style.GATE_RED else Style.DIM, Style.CONDENSED), LinearLayout.LayoutParams(Style.dp(context, 28), -2))
+                addView(Style.text(context, e.describe(), 20f, if (i == 0) Style.GREEN else Style.TEXT, Style.CONDENSED), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Style.text(context, SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(e.startTimeMs)), 13f, Style.DIM))
+                setPadding(0, Style.dp(context, 6), 0, 0)
+            })
+        }
 
         heading("Progress")
         panel.addView(Style.hbox(this).apply {

@@ -80,6 +80,36 @@ class BuckHillTest {
         assertTrue("rms $rms", rms < 1.5)
     }
 
+    /** The Minnesota DNR 2011 tiles cover the same tiles and agree with the USGS 2022–23 lidar. */
+    @Test fun dnrLidarCoversTheSameTilesAndAgreesWithUsgs() {
+        val dir = File("../app/src/main/assets/${BuckHill.DNR_ASSET_DIR}/${BuckHill.ZOOM}")
+        assertEquals(36, dir.walk().count { it.name.endsWith(".png") })
+        val dnr = Dem(BuckHill.ZOOM, (BuckHill.TILE_X0..BuckHill.TILE_X1).flatMap { x -> (BuckHill.TILE_Y0..BuckHill.TILE_Y1).map { y ->
+            val img = ImageIO.read(File(dir, "$x/$y.png"))
+            DemTile(TileId(BuckHill.ZOOM, x, y), Terrarium.decodeArgb(img.getRGB(0, 0, 256, 256, null, 0, 256)))
+        } })
+        assertEquals(369.0, dnr.elevationAt(SUMMIT)!!, 1.0)
+        assertEquals(301.6, dnr.elevationAt(BASE)!!, 1.0)
+        val diffs = ArrayList<Double>()
+        var lat = BuckHill.SOUTH + 0.0003
+        while (lat < BuckHill.NORTH) {
+            var lon = BuckHill.WEST + 0.0003
+            while (lon < BuckHill.EAST) {
+                val p = GeoPoint(lat, lon)
+                if (Geo.distanceM(p, BuckHill.CENTER) < BuckHill.RADIUS_M) diffs += dnr.elevationAt(p)!! - dem.elevationAt(p)!!
+                lon += 0.0002
+            }
+            lat += 0.0002
+        }
+        val rms = kotlin.math.sqrt(diffs.sumOf { it * it } / diffs.size)
+        println(String.format(java.util.Locale.US, "DNR 2011 vs USGS 2022 on Buck Hill: n=%d mean %.2f m rms %.2f m", diffs.size, diffs.average(), rms))
+        assertTrue(diffs.size > 1000)
+        assertTrue("mean", abs(diffs.average()) < 0.2)
+        assertTrue("rms $rms", rms < 0.8)
+        assertEquals(BuckHill.Lidar.USGS_2022, BuckHill.Lidar.parse(null))
+        assertEquals(BuckHill.Lidar.DNR_2011, BuckHill.Lidar.parse("DNR_2011"))
+    }
+
     @Test fun routeFromSummitToBaseFollowsTheSlope() {
         val s = proj.toLocal(SUMMIT); val f = proj.toLocal(BASE)
         val r = SlopeRouter.route(ground, s, f)

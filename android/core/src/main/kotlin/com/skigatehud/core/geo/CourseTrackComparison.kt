@@ -61,8 +61,20 @@ object CourseTrackComparison {
         val droppedFixes: Int,
         /** True when the closest approaches happen in course order. */
         val inOrder: Boolean,
+        /** Median time between the fixes used, seconds (null with fewer than two). */
+        val fixIntervalS: Double? = null,
     ) {
         val reached get() = gates.count { it.closestM != null }
+
+        /**
+         * Time from gate 1 to the last gate, seconds, ESTIMATED from GPS: the moments of closest
+         * approach. Only when the track came near every gate, in course order. Its uncertainty is
+         * about one GPS fix interval ([fixIntervalS]) at each end.
+         */
+        val courseTimeS: Double? get() {
+            if (gates.size < 2 || !inOrder || gates.any { it.atS == null }) return null
+            return gates.last().atS!! - gates.first().atS!!
+        }
         val sideClear get() = gates.count { it.sideClear }
 
         fun summary(): String = buildString {
@@ -111,6 +123,21 @@ object CourseTrackComparison {
             }
         }
         val times = results.mapNotNull { it.atS }
-        return Result(results, pts.size, run.points.size - pts.size, times.zipWithNext().all { (a, b) -> b >= a })
+        val gaps = pts.zipWithNext().map { (a, b) -> b.t - a.t }.filter { it > 0 }.sorted()
+        return Result(results, pts.size, run.points.size - pts.size, times.zipWithNext().all { (a, b) -> b >= a },
+            gaps.getOrNull(gaps.size / 2))
     }
+}
+
+/** Best gate-1-to-last-gate times on one course, from recorded runs (GPS estimates, never invented). */
+object CourseTimes {
+    data class Entry(val runId: String, val runName: String, val startTimeMs: Long, val timeS: Double, val uncertaintyS: Double?) {
+        fun describe(): String = String.format(Locale.US, "%.1f s", timeS) + (uncertaintyS?.let { String.format(Locale.US, " ±%.1f s", it) } ?: "")
+    }
+
+    /** One entry per run that came near every gate of [course] in order, fastest first. */
+    fun of(course: GeoCourse, runs: List<Pair<String, RecordedRun>>): List<Entry> = runs.mapNotNull { (id, run) ->
+        val r = CourseTrackComparison.compare(course, run)
+        r.courseTimeS?.let { Entry(id, run.name, run.startTimeMs, it, r.fixIntervalS) }
+    }.sortedBy { it.timeS }
 }

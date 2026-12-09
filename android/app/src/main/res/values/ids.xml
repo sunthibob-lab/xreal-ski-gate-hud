@@ -3,6 +3,24 @@
     <item name="navHome" type="id" />
     <item name="navCourse" type="id" />
     <item name="navMap" type="id" />
+    <item name="navMountain" type="id" />
+    <item name="navAr" type="id" />
+    <item name="navSettings" type="id" />
+    <item name="btnUseAsStart" type="id" />
+    <item name="btnUseAsFinish" type="id" />
+    <item name="probeText" type="id" />
+    <item name="btnPreviewCourse" type="id" />
+    <item name="btnConfirmSave" type="id" />
+    <item name="previewTable" type="id" />
+    <item name="btnDifficulty" type="id" />
+    <item name="terrainCheckText" type="id" />
+    <item name="arModeText" type="id" />
+    <item name="btnArViewpoint" type="id" />
+    <item name="btnArGlasses" type="id" />
+    <item name="btnArStereo" type="id" />
+    <item name="settingsLidar" type="id" />
+    <item name="settingsStereo" type="id" />
+    <item name="btnOpenLive" type="id" />
     <item name="btnMapReset" type="id" />
     <item name="btnMapStart" type="id" />
     <item name="btnMapFinish" type="id" />

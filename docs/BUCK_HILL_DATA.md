@@ -102,3 +102,30 @@ was measured from the data in this repository or reproduced by its tests (`BuckH
   * the user stands at the physical pole and 20 fixes are averaged;
   * the result is stored with its uncertainty (see [REAL_GATE_ALIGNMENT.md](REAL_GATE_ALIGNMENT.md)).
 * GPS is never used to find a gate while moving.
+
+## 7. Second lidar source: Minnesota DNR 2011 (added in v5.3)
+
+The Minnesota DNR publishes the 2011 Twin Cities metro lidar by county at
+`resources.gisdata.mn.gov/pub/data/elevation/lidar/county/dakota/`. The files there:
+* `laz/`: point tiles;
+* `lasinfo/`: per-tile headers;
+* the MNDNR General Geographic Data License Agreement (free use; MNDNR must be acknowledged;
+  no sale without permission).
+
+**Finding the tiles.** The 1018 tile headers were read for their extents (NAD83 / UTM 15N,
+NAVD88 m). Buck Hill lies in tiles `4342-09-23_c` (x 476 470–477 713, y 4 951 742–4 953 482)
+and `4342-09-24_d` (x 477 708–478 951).
+
+**Building the grid.** `tools/buckhill_dnr_lidar_to_terrarium.py` builds the alternative tiles:
+* ground points, ASPRS class 2 and class 8 (model key points), are averaged per 1 m cell;
+* empty cells (28.4 %) are filled from neighbouring ground cells;
+* the result is resampled to the same 36 zoom-17 Terrarium tiles as the USGS data.
+
+**Comparison** with the USGS 2022–23 tiles inside the map circle:
+* mean difference −0.02 m;
+* RMS 0.39 m;
+* 94.4 % of points within 0.5 m, 97.6 % within 1 m;
+* maximum 6.1 m (earthworks or vegetation changes between the two flights).
+
+The USGS data stays the default because it is newer. Switch sources in Settings.
+

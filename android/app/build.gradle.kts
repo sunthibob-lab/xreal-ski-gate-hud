@@ -12,8 +12,8 @@ android {
         // Beam Pro ships Android 14; XREAL SDK docs require Android 10+ (API 29).
         minSdk = 29
         targetSdk = 34
-        versionCode = 9
-        versionName = "5.2.0"
+        versionCode = 10
+        versionName = "5.3.0"
     }
 
     buildTypes {

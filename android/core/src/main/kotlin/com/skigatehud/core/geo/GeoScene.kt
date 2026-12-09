@@ -69,11 +69,15 @@ object GeoSceneBuilder {
         hill: Ground = HillModel.FLAT,
         /** Terrain surface to draw (built from [hill] when it is terrain); the grid is left out then. */
         terrain: TerrainMesh? = null,
+        /** See-through glasses: only the gates and markers, no grid or north arrow (black = transparent). */
+        seeThrough: Boolean = false,
+        /** Gates to leave out (e.g. hidden behind the slope from the viewpoint). */
+        skipGates: Set<Int> = emptySet(),
     ): SceneFrame {
         val boxes = ArrayList<BoxItem>(256)
         val local = course.gates.map { projection.toLocal(it.point) }
-        if (terrain == null) addGrid(boxes, local + overlay.track.map { it.pos } + listOfNotNull(overlay.viewer, overlay.skier))
-        addNorthArrow(boxes, local.firstOrNull() ?: overlay.viewer ?: Enu(0.0, 0.0))
+        if (terrain == null && !seeThrough) addGrid(boxes, local + overlay.track.map { it.pos } + listOfNotNull(overlay.viewer, overlay.skier))
+        if (!seeThrough) addNorthArrow(boxes, local.firstOrNull() ?: overlay.viewer ?: Enu(0.0, 0.0))
 
         val pulse = (0.85 + 0.15 * sin(animTimeSeconds * 2 * PI * 1.2)).toFloat()
         val lifted = ArrayList<BoxItem>()
@@ -81,6 +85,7 @@ object GeoSceneBuilder {
         overlay.start?.let { addStartFinish(boxes, it, overlay.startHeadingDeg * PI / 180, overlay.gateScale, finish = false) }
         overlay.finish?.let { addStartFinish(boxes, it, overlay.finishHeadingDeg * PI / 180, overlay.gateScale, finish = true) }
         course.gates.forEachIndexed { i, g ->
+            if (i in skipGates) return@forEachIndexed
             val e = local[i]
             val dir = course.directionDeg(i) * PI / 180.0
             val color = SceneStyle.colorOf(g.color)
@@ -118,9 +123,9 @@ object GeoSceneBuilder {
     }
 
     /**
-     * A racing gate as on a real hill: two round poles (27 mm, here an octagon of two boxes) 1.8 m
-     * above the snow with a dark hinge just above the snow, and a 0.75 × 0.5 m panel between them
-     * (giant-slalom style). [scale] enlarges everything for zoomed-out map views.
+     * A racing gate as on a real hill, giant-slalom style: round poles (27 mm, here an octagon of
+     * two boxes) 1.8 m above the snow with a dark hinge just above the snow, two per side, each pair
+     * carrying a 0.75 × 0.5 m panel. [scale] enlarges everything for zoomed-out map views.
      */
     private fun addRacingGate(out: MutableList<BoxItem>, e: Enu, dirRad: Double, widthM: Double, color: FloatArray, intensity: Float, scale: Float) {
         val rx = cos(dirRad); val rz = sin(dirRad)
@@ -130,17 +135,27 @@ object GeoSceneBuilder {
         val t = 0.03f * sc * 1.6f; val ph = POLE_M * minOf(sc, 4f)
         val yaw = (-dirRad).toFloat()
         val hinge = floatArrayOf(0.12f, 0.12f, 0.13f)
+        // Giant-slalom style: on each side a pair of poles PANEL_M apart with a panel between them;
+        // the outer poles are [widthM] apart. Narrow gates keep a gap between the two panels.
+        val panelW = minOf(PANEL_M * minOf(sc, 4f), (half * 0.45).toFloat())
+        val panH = 0.5f * minOf(sc, 4f)
         for (side in doubleArrayOf(-1.0, 1.0)) {
-            val px = (cx + side * half * rx).toFloat(); val pz = (cz + side * half * rz).toFloat()
-            for (k in 0..1) out += BoxItem(px, ph / 2, pz, t, ph, t, color[0], color[1], color[2], intensity, yaw + k * (PI / 4).toFloat())
-            out += BoxItem(px, 0.22f * minOf(sc, 4f), pz, t * 1.35f, 0.09f * minOf(sc, 4f), t * 1.35f, hinge[0], hinge[1], hinge[2], 1f, yaw)
-            out += BoxItem(px, ph + 0.02f, pz, t * 1.1f, 0.04f * minOf(sc, 4f), t * 1.1f, 0.9f, 0.9f, 0.9f, intensity, yaw)
+            for (off in doubleArrayOf(half, half - panelW)) {
+                val px = (cx + side * off * rx).toFloat(); val pz = (cz + side * off * rz).toFloat()
+                for (k in 0..1) out += BoxItem(px, ph / 2, pz, t, ph, t, color[0], color[1], color[2], intensity, yaw + k * (PI / 4).toFloat())
+                out += BoxItem(px, 0.22f * minOf(sc, 4f), pz, t * 1.35f, 0.09f * minOf(sc, 4f), t * 1.35f, hinge[0], hinge[1], hinge[2], 1f, yaw)
+                out += BoxItem(px, ph + 0.02f, pz, t * 1.1f, 0.04f * minOf(sc, 4f), t * 1.1f, 0.9f, 0.9f, 0.9f, intensity, yaw)
+            }
+            val mid = side * (half - panelW / 2)
+            val mx = (cx + mid * rx).toFloat(); val mz = (cz + mid * rz).toFloat()
+            out += BoxItem(mx, ph - panH / 2 - 0.05f * minOf(sc, 4f), mz, panelW - t, panH, 0.02f * sc, color[0], color[1], color[2], intensity * 0.95f, yaw)
+            // White stripe along the panel's top edge, like the sponsor margin on real panels.
+            out += BoxItem(mx, ph - 0.07f * minOf(sc, 4f), mz, panelW - t, 0.05f * minOf(sc, 4f), 0.025f * sc, 0.95f, 0.95f, 0.95f, intensity * 0.9f, yaw)
         }
-        val panW = (2 * half - t).toFloat(); val panH = 0.5f * minOf(sc, 4f)
-        out += BoxItem(cx, ph - panH / 2 - 0.05f * minOf(sc, 4f), cz, panW, panH, 0.02f * sc, color[0], color[1], color[2], intensity * 0.95f, yaw)
-        // White stripe along the panel's top edge, like the sponsor margin on real panels.
-        out += BoxItem(cx, ph - 0.07f * minOf(sc, 4f), cz, panW, 0.05f * minOf(sc, 4f), 0.025f * sc, 0.95f, 0.95f, 0.95f, intensity * 0.9f, yaw)
     }
+
+    /** Width of a giant-slalom panel (the gap between the two poles carrying it), metres. */
+    const val PANEL_M = 0.75f
 
     /** Start (green) or finish (yellow, chequered banner) arch across the course line. */
     private fun addStartFinish(out: MutableList<BoxItem>, e: Enu, dirRad: Double, scale: Float, finish: Boolean) {

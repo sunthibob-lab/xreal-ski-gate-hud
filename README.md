@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 5.2 (real gate mapping · see-through display test · Buck Hill 3D map on real lidar terrain)
+# XREAL Ski HUD — Version 5.3 (real ski hill AR course generator · real gate mapping · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,49 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 5.3: real ski hill AR course generator
+
+The workflow: open the **3D Mountain** (Buck Hill on real lidar), pick a start and a finish,
+choose the number of gates, and **generate** a terrain-following slalom. Check it in the
+**course preview** and save it. Then view the red and blue 3D gates in the **AR Preview**, on
+the Air 2's see-through display. Full details:
+[docs/COURSE_GENERATOR.md](docs/COURSE_GENERATOR.md).
+
+* **Six tabs:** Home · 3D Mountain · Course Creator · AR Preview · Run History · Settings.
+  Live Run and the Gate Editor are still there (Home and Settings).
+* **Terrain:**
+  * USGS 3DEP 2022–23 lidar (default), plus the new **Minnesota DNR 2011 lidar**, selectable in
+    Settings;
+  * the two agree to 0.39 m RMS over the ski area;
+  * tap any spot for its coordinates, elevation, slope and nearest run;
+  * 5 m elevation contours;
+  * OpenStreetMap runs and lifts with mirror fallback.
+* **Generator:**
+  * difficulty presets (Easy, Medium, Slalom, GS);
+  * gate count or spacing, course width, gate width, course length, colour order;
+  * gates follow the terrain;
+  * gates are checked against mapped runs and pulled onto them, or reported. Without run data
+    the check says "not done", never "passed".
+* **Preview before saving:**
+  * every gate with its number, colour, coordinates, elevation, spacing and height change;
+  * start, finish, length, drop and steepest section;
+  * a rotating 3D view.
+* **AR Preview:**
+  * true-size 3D gates from a viewpoint on the terrain, on pure black (transparent on the
+    glasses);
+  * gates behind the slope are hidden;
+  * optional side-by-side stereo;
+  * a one-line HUD.
+  * Clearly labelled **HEAD-RELATIVE · NOT WORLD-LOCKED**: the Air 2 gives this Android app no
+    head tracking, and world-locking needs 6DoF glasses.
+* **Course best times:** gate 1 → last gate, estimated from GPS, ± one fix interval. Only runs
+  that came near every gate in order count.
+* **Not tested on a Beam Pro or Air 2.** No emulator was available for this build (no hardware
+  virtualisation). Checks were unit and Robolectric tests, plus a software render of the AR
+  frame data:
+
+![AR preview frame data, software render](docs/img/ar_preview_start_render.png)
 
 ## Version 5.2: real gates (survey, estimate, plan) and after-run review
 

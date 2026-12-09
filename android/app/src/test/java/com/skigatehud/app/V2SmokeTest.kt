@@ -99,8 +99,15 @@ class V2SmokeTest {
         assertTrue(report, report.contains("GNSS receiver") && report.contains("6DoF / spatial anchors   NO"))
         a.findViewById<Button>(R.id.btnCourseSetup).performClick()
         assertEquals(CourseSetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
-        a.findViewById<View>(R.id.navLive).performClick()
+        // Live Run left the rail in v5.3 (six tabs); it is still one tap away from Home.
+        assertEquals(null, a.findViewById<View>(R.id.navLive))
+        a.go(com.skigatehud.app.ui.SectionActivity.Section.LIVE)
         assertEquals(DashboardActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+        for ((nav, cls) in listOf(R.id.navMountain to com.skigatehud.app.map.MountainActivity::class.java, R.id.navMap to com.skigatehud.app.map.HillMapActivity::class.java,
+                R.id.navAr to com.skigatehud.app.glasses.ArPreviewActivity::class.java, R.id.navHistory to RunsActivity::class.java, R.id.navSettings to SettingsActivity::class.java)) {
+            a.findViewById<View>(nav).performClick()
+            assertEquals(cls.name, shadowOf(a).nextStartedActivity.component!!.className)
+        }
     }
 
     @Test fun dashboardShowsRealGpsRecordsAndSaves() {

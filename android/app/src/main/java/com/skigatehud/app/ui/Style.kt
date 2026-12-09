@@ -38,6 +38,8 @@ object Style {
     val BLUE = Color.parseColor("#2F7BFF")
     val GATE_RED = RED
     val GATE_BLUE = BLUE
+    /** Selected-tab accents, alternating like gates down the rail. */
+    val ACCENT_FOR = intArrayOf(GATE_RED, GATE_BLUE)
 
     /** Status of a value or a sensor. */
     enum class Level(val color: Int) { OK(GREEN), LIMITED(YELLOW), NONE(RED), NEUTRAL(DIM) }

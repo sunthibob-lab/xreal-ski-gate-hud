@@ -19,21 +19,33 @@ import com.skigatehud.app.gps.LocationHub
 import com.skigatehud.core.gps.RecordingState
 
 /**
- * The four main sections share one frame: a navigation rail on the left (large icons with
+ * The main sections share one frame: a navigation rail on the left (large icons with
  * words, so nothing needs explaining) and the section's content on the right.
  * Moving between sections fades; Home always stays underneath so Back returns there.
  */
 abstract class SectionActivity : Activity() {
 
-    enum class Section(val label: String, val icon: Int, val navId: Int, val cls: Class<out Activity>) {
+    /**
+     * The six main tabs ([inRail]) plus two screens opened from Home: Live Run (recording) and
+     * the older Gate Editor. Neither was removed; they just no longer take a tab.
+     */
+    enum class Section(val label: String, val icon: Int, val navId: Int, val cls: Class<out Activity>, val inRail: Boolean = true) {
         HOME("Home", R.drawable.ic_nav_home, R.id.navHome, HomeActivity::class.java),
-        MAP("Hill Map", R.drawable.ic_nav_map, R.id.navMap, com.skigatehud.app.map.HillMapActivity::class.java),
-        COURSE("Gate\nEditor", R.drawable.ic_nav_course, R.id.navCourse, CourseSetupActivity::class.java),
-        LIVE("Live Run", R.drawable.ic_nav_live, R.id.navLive, DashboardActivity::class.java),
+        MOUNTAIN("3D\nMountain", R.drawable.ic_nav_map, R.id.navMountain, com.skigatehud.app.map.MountainActivity::class.java),
+        MAP("Course\nCreator", R.drawable.ic_nav_creator, R.id.navMap, com.skigatehud.app.map.HillMapActivity::class.java),
+        AR("AR\nPreview", R.drawable.ic_glasses, R.id.navAr, com.skigatehud.app.glasses.ArPreviewActivity::class.java),
         HISTORY("Run\nHistory", R.drawable.ic_nav_history, R.id.navHistory, RunsActivity::class.java),
+        SETTINGS("Settings", R.drawable.ic_nav_settings, R.id.navSettings, com.skigatehud.app.SettingsActivity::class.java),
+        LIVE("Live Run", R.drawable.ic_nav_live, R.id.navLive, DashboardActivity::class.java, inRail = false),
+        COURSE("Gate\nEditor", R.drawable.ic_nav_course, R.id.navCourse, CourseSetupActivity::class.java, inRail = false),
     }
 
     abstract val section: Section
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        com.skigatehud.app.AppPrefs.load(this)
+    }
 
     private val recDots = HashMap<Section, View>()
 
@@ -55,7 +67,7 @@ abstract class SectionActivity : Activity() {
         gravity = Gravity.CENTER_HORIZONTAL
         setBackgroundColor(Color.parseColor("#090B0D"))
         val p = Style.dp(context, 8); setPadding(p, Style.dp(context, 12), p, p)
-        for (s in Section.values()) {
+        for (s in Section.values().filter { it.inRail }) {
             addView(railItem(s), LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = Style.dp(context, 6) })
         }
     }
@@ -64,10 +76,10 @@ abstract class SectionActivity : Activity() {
         val selected = s == section
         val color = if (selected) Style.TEXT else Style.DIM
         val icon = ImageView(this).apply {
-            setImageResource(s.icon); setColorFilter(if (selected) Style.GREEN else Style.DIM)
+            setImageResource(s.icon); setColorFilter(if (selected) Style.ACCENT_FOR[s.ordinal % 2] else Style.DIM)
         }
         val label = TextView(this).apply {
-            text = s.label; textSize = 12f; setTextColor(color); typeface = Style.CONDENSED
+            text = s.label; textSize = 11.5f; setTextColor(color); typeface = Style.CONDENSED
             gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, Style.dp(context, 4), 0, 0)
         }
         val dot = View(this).apply {
@@ -100,10 +112,10 @@ abstract class SectionActivity : Activity() {
         refreshRail()
     }
 
-    /** The Live Run item carries a red dot while a run is being recorded. */
+    /** Home (where Live Run is opened) carries a red dot while a run is being recorded. */
     protected fun refreshRail() {
         val st = LocationHub.recorder.state
-        recDots[Section.LIVE]?.visibility = if (st == RecordingState.RECORDING || st == RecordingState.PAUSED) View.VISIBLE else View.GONE
+        recDots[Section.HOME]?.visibility = if (st == RecordingState.RECORDING || st == RecordingState.PAUSED) View.VISIBLE else View.GONE
     }
 
     /** Called before leaving through the rail; a screen with unsaved work can ask first. */

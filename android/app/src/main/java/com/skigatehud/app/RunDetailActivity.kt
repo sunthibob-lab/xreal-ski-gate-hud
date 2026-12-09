@@ -80,6 +80,9 @@ class RunDetailActivity : Activity() {
             comparison = cmp
             stats.addView(Ui.text(this, "TRACK vs COURSE (after the run)", 15f, bold = true).apply { setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 2)) })
             stats.addView(Ui.text(this, cmp.summary(), 13f, R.color.hud_dim).apply { id = R.id.runCompareSummary })
+            stats.addView(Ui.text(this, cmp.courseTimeS?.let { String.format(java.util.Locale.US, "Gate 1 → gate %d: %.1f s%s (estimated from GPS)", cmp.gates.size, it,
+                cmp.fixIntervalS?.let { f -> " ±%.1f s".format(java.util.Locale.US, f) } ?: "") }
+                ?: "No course time: the track did not come near every gate in order.", 14f, R.color.hud_text))
             stats.addView(Ui.text(this, "Closest approach of the GPS track to each gate. GPS cannot tell whether a gate was cleanly passed: a side is called only when the offset is more than twice the combined error.", 12f, R.color.hud_dim))
             for (g in cmp.gates) stats.addView(Ui.text(this, String.format(Locale.US, "G%-2d %s %s · %s%s", g.index + 1, g.gate.status.short,
                 g.gate.describe(), g.describe(), g.atS?.let { String.format(Locale.US, " · at %s", HudFormat.time(it)) } ?: ""), 13f,

@@ -61,7 +61,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Style.title(ctx, "Ski Gate HUD"))
-                addView(Style.text(ctx, "Record your runs · map real gate courses · review them afterwards", 14f, Style.DIM).apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
+                addView(Style.text(ctx, "Plan slalom courses on the real hill · preview them on the glasses · review your runs", 14f, Style.DIM).apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(hill, LinearLayout.LayoutParams(-2, -2))
         }
@@ -82,12 +82,12 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         }
 
         quick = Style.button(this, "Quick Start Run", R.drawable.ic_play, Style.Kind.PRIMARY, 72) { quickStart() }.apply { id = R.id.btnQuickStart }
-        val map = Style.button(this, "Buck Hill map", R.drawable.ic_nav_map, Style.Kind.SECONDARY, 72) { go(Section.MAP) }.apply { id = R.id.btnHillMap }
-        val setup = Style.button(this, "Gate Editor", R.drawable.ic_nav_course, Style.Kind.SECONDARY, 72) { go(Section.COURSE) }.apply { id = R.id.btnCourseSetup }
+        val mountain = Style.button(this, "3D Mountain", R.drawable.ic_nav_map, Style.Kind.SECONDARY, 72) { go(Section.MOUNTAIN) }
+        val map = Style.button(this, "Course Creator", R.drawable.ic_nav_creator, Style.Kind.SECONDARY, 72) { go(Section.MAP) }.apply { id = R.id.btnHillMap }
+        val ar = Style.button(this, "AR Preview", R.drawable.ic_glasses, Style.Kind.SECONDARY, 72) { go(Section.AR) }
         val actions = Style.hbox(this).apply {
             addView(quick, LinearLayout.LayoutParams(0, -2, 1.2f))
-            addView(map, LinearLayout.LayoutParams(0, -2, 1.1f).apply { marginStart = Style.dp(ctx, 12) })
-            addView(setup, LinearLayout.LayoutParams(0, -2, 0.9f).apply { marginStart = Style.dp(ctx, 12) })
+            listOf(mountain, map, ar).forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 10) }) }
         }
 
         fun tool(label: String, id: Int, onClick: () -> Unit) = Style.button(this, label, null, Style.Kind.QUIET, 48) { onClick() }.apply {
@@ -95,6 +95,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         }
         val tools = Style.hbox(this).apply {
             val items = listOf(
+                tool("Gate Editor", R.id.btnCourseSetup) { go(Section.COURSE) },
                 tool("3D course view", R.id.btnCourseView) { startActivity(Intent(ctx, CourseViewActivity::class.java)) },
                 tool("Camera planner", R.id.btnCamera) { startActivity(Intent(ctx, com.skigatehud.app.cam.CameraPlanActivity::class.java)) },
                 tool("Device check", R.id.btnDeviceCheck) { showDeviceCheck() },

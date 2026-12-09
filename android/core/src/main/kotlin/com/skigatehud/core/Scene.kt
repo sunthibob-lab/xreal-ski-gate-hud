@@ -35,6 +35,11 @@ data class SceneFrame(
     val fovYDeg: Float = SceneStyle.FOV_Y_DEG,
     /** Optional real terrain surface, drawn under the boxes. */
     val terrain: com.skigatehud.core.geo.TerrainMesh? = null,
+    /**
+     * > 0: draw two side-by-side images (left eye in the left half) with the eyes this far apart,
+     * for glasses switched to a side-by-side 3D mode. 0 = one image.
+     */
+    val stereoIpdM: Float = 0f,
 )
 
 /** Visual tuning shared by all renderers. */

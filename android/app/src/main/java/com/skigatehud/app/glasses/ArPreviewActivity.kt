@@ -1,0 +1,380 @@
+package com.skigatehud.app.glasses
+
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.app.Presentation
+import android.content.Intent
+import android.graphics.Color
+import android.hardware.display.DisplayManager
+import android.os.Bundle
+import android.util.Log
+import android.view.Choreographer
+import android.view.Display
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.skigatehud.app.AppPrefs
+import com.skigatehud.app.CourseGLView
+import com.skigatehud.app.CourseViewActivity
+import com.skigatehud.app.OrientationTracker
+import com.skigatehud.app.R
+import com.skigatehud.app.Ui
+import com.skigatehud.app.gps.LocationHub
+import com.skigatehud.app.gps.Storage
+import com.skigatehud.app.map.HillMapActivity
+import com.skigatehud.app.terrain.TerrainState
+import com.skigatehud.app.ui.SectionActivity
+import com.skigatehud.app.ui.Style
+import com.skigatehud.core.CameraPose
+import com.skigatehud.core.SceneFrame
+import com.skigatehud.core.geo.ArPreview
+import com.skigatehud.core.geo.BuckHill
+import com.skigatehud.core.geo.Enu
+import com.skigatehud.core.geo.Geo
+import com.skigatehud.core.geo.GeoCourse
+import com.skigatehud.core.geo.HillModel
+import com.skigatehud.core.geo.LocalProjection
+import com.skigatehud.core.glasses.SeeThroughSpec
+import java.io.File
+import java.util.Locale
+
+/**
+ * AR Preview tab: the saved course's red and blue gates in true size and perspective, from a
+ * viewpoint on the real terrain, on pure black for the see-through glasses.
+ *
+ * Honest limits, shown on screen at all times:
+ *  - HEAD-RELATIVE, not world-locked: this Android path gets no head tracking from the Air 2
+ *    (that needs the XREAL SDK in the Unity build), so the gates move with your head;
+ *  - the viewpoint is a map position (or GPS ± metres), so the overlay is a preview of the plan,
+ *    not a marker on the real snow;
+ *  - stationary only: the gates disappear while GPS shows you moving.
+ */
+class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
+    override val section = Section.AR
+
+    var course: GeoCourse? = null; private set
+    private var courseFile: File? = null
+    var proj = LocalProjection(BuckHill.CENTER); private set
+    val terrain = TerrainState(this, maxCells = 40) { onTerrain() }
+    var viewpoints: List<ArPreview.Viewpoint> = emptyList(); private set
+    var vpIndex = 0; private set
+    /** View direction offsets from the viewpoint's heading, set by dragging. */
+    var yawOffset = 0.0; private set
+    var pitch = -6.0; private set
+    var useCompass = false; private set
+    var gpsViewpoint: ArPreview.Viewpoint? = null; private set
+    var result: ArPreview.Result? = null; private set
+    var locked = false; private set
+    @Volatile private var frame: SceneFrame = SceneFrame(CameraPose(0f, 2f, 0f, 0f, 2f, -10f), emptyList())
+
+    private lateinit var glView: CourseGLView
+    private lateinit var hudPhone: TextView
+    private lateinit var courseText: TextView
+    private lateinit var vpText: TextView
+    private lateinit var glassesText: TextView
+    private lateinit var gateText: TextView
+    private lateinit var stereoChip: TextView
+    private lateinit var compassChip: TextView
+    private lateinit var panel: View
+    private var presentation: Presentation? = null
+    private var glassesGl: CourseGLView? = null
+    private var glassesHud: TextView? = null
+    private var orientation: OrientationTracker? = null
+    var fullScreen = false; private set
+
+    val tracking get() = if (useCompass) ArPreview.Tracking.PHONE_COMPASS else ArPreview.Tracking.HEAD_RELATIVE
+    val viewpoint get() = gpsViewpoint ?: viewpoints.getOrNull(vpIndex)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        orientation = OrientationTracker(this).takeIf { it.available }
+        buildUi()
+        loadCourse(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent); setIntent(intent); loadCourse(intent)
+    }
+
+    private fun loadCourse(i: Intent) {
+        val f = i.getStringExtra(HillMapActivity.EXTRA_COURSE_FILE)?.let { File(Storage.coursesDir(this), it) }?.takeIf { it.isFile }
+            ?: Storage.selectedCourseFile(this)
+        setCourse(f)
+    }
+
+    fun setCourse(f: File?) {
+        val c = f?.let { Storage.loadCourse(it) }?.takeIf { it.gates.isNotEmpty() }
+        course = c; courseFile = f.takeIf { c != null }
+        gpsViewpoint = null; vpIndex = 0; yawOffset = 0.0; pitch = -6.0
+        if (c != null) {
+            val center = c.start ?: c.gates.first().point
+            proj = if (BuckHill.contains(center)) LocalProjection(BuckHill.CENTER) else LocalProjection(center)
+            val radius = (c.gates.map { it.point } + listOfNotNull(c.start, c.finish)).maxOf { Geo.distanceM(center, it) } + 150
+            if (BuckHill.contains(center)) terrain.request(BuckHill.CENTER, BuckHill.RADIUS_M) else terrain.request(center, radius)
+            terrain.bind(proj, proj.toLocal(center), 50.0)
+            viewpoints = ArPreview.viewpoints(c, proj)
+            Storage.selectCourse(this, f!!)
+        } else viewpoints = emptyList()
+        rebuild()
+    }
+
+    private fun onTerrain() { terrain.bind(proj, viewpoint?.pos ?: Enu(0.0, 0.0), 50.0); rebuild() }
+
+    // ------------------------------------------------------------------ scene
+
+    private val glassesFovY: Float get() = ArPreview.verticalFovDeg(SeeThroughSpec.AIR2_DIAGONAL_FOV_DEG, 1920, 1080).toFloat()
+
+    /** Rebuilds the scene from the current viewpoint and direction. */
+    fun rebuild() {
+        val c = course; val vp = viewpoint
+        if (c == null || vp == null) {
+            frame = SceneFrame(CameraPose(0f, 2f, 0f, 0f, 2f, -10f), emptyList()); result = null
+            refresh(); requestRender(); return
+        }
+        val heading = if (useCompass) orientation?.takeIf { it.ready }?.headingDeg() ?: vp.headingDeg else vp.headingDeg + yawOffset
+        val ground = terrain.ground ?: HillModel.FLAT
+        val r = ArPreview.build(c, proj, ground, vp.pos, AppPrefs.eyeHeightM, heading, pitch, glassesFovY, 16f / 9f,
+            if (AppPrefs.sideBySide) IPD_M else 0f)
+        result = r
+        frame = if (locked) r.frame.copy(boxes = emptyList()) else r.frame
+        refresh(); requestRender()
+    }
+
+    private fun requestRender() { if (::glView.isInitialized) glView.requestRender(); glassesGl?.requestRender() }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        val q = LocationHub.quality()
+        val kmh = LocationHub.recorder.lastSpeed.kmh
+        val lock = q.usable && kmh != null && kmh >= CourseViewActivity.LOCK_KMH
+        if (lock != locked) { locked = lock; rebuild() }
+        if (useCompass && orientation?.ready == true) rebuild()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildUi() {
+        val ctx = this
+        glView = CourseGLView(this).apply { attachOnDemand { frame } }
+        hudPhone = Style.text(this, "", 12f, Color.argb(220, 230, 235, 240), Style.MEDIUM).apply { id = R.id.arModeText; setPadding(Style.dp(ctx, 10), Style.dp(ctx, 8), Style.dp(ctx, 10), 0) }
+        val stage = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(glView, FrameLayout.LayoutParams(-1, -1))
+            addView(hudPhone, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            setOnTouchListener { _, e -> onStageTouch(e) }
+        }
+        fun small(label: String, kind: Style.Kind = Style.Kind.SECONDARY, onClick: () -> Unit) =
+            Style.button(this, label, null, kind, 50) { onClick() }.apply { textSize = 15f; setPadding(Style.dp(ctx, 6), 0, Style.dp(ctx, 6), 0) }
+        fun chip(onClick: () -> Unit) = Style.text(ctx, "", 14f, Style.TEXT, Style.MEDIUM).apply {
+            gravity = Gravity.CENTER; val p = Style.dp(ctx, 9); setPadding(p, p, p, p); isClickable = true; setOnClickListener { onClick() }
+            background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
+        }
+        fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, top) }
+        fun pair(a: View, b: View) = Style.hbox(this).apply {
+            addView(a, LinearLayout.LayoutParams(0, -2, 1f)); addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
+        }
+        courseText = Style.text(this, "", 20f, Style.TEXT, Style.CONDENSED)
+        vpText = Style.text(this, "", 14f, Style.TEXT)
+        glassesText = Style.text(this, "", 13f, Style.DIM)
+        gateText = Style.text(this, "", 13f, Style.DIM, android.graphics.Typeface.MONOSPACE)
+        stereoChip = chip { AppPrefs.setSideBySide(this, !AppPrefs.sideBySide); rebuild() }.apply { id = R.id.btnArStereo }
+        compassChip = chip { useCompass = !useCompass; if (useCompass && orientation == null) { useCompass = false; toast("This device has no rotation sensor.") }; rebuild() }
+        val trackingCard = Style.card(this, 10).apply {
+            addView(Style.text(ctx, "HEAD-RELATIVE · NOT WORLD-LOCKED", 16f, Style.YELLOW, Style.CONDENSED))
+            addView(Style.text(ctx, getString(R.string.ar_tracking_explain), 13f, Style.DIM), lp(6))
+        }
+        panel = ScrollView(this).apply {
+            setBackgroundColor(Style.SURFACE)
+            addView(Style.vbox(ctx).apply {
+                val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
+                addView(Style.caption(ctx, "AR preview · stationary", Style.GATE_RED))
+                addView(courseText, lp(4))
+                addView(small("Choose course", Style.Kind.QUIET) { chooseCourse() }, lp(6))
+                addView(trackingCard, lp(10))
+                addView(Style.caption(ctx, "Viewpoint"), lp(14))
+                addView(vpText, lp(4))
+                addView(pair(small("◀ Previous") { stepViewpoint(-1) }, small("Next ▶") { stepViewpoint(1) }.apply { id = R.id.btnArViewpoint }), lp(6))
+                addView(pair(small("My GPS position", Style.Kind.QUIET) { useGps() }, small("Face the course", Style.Kind.QUIET) { yawOffset = 0.0; pitch = -6.0; rebuild() }), lp(6))
+                addView(Style.text(ctx, "Drag the black view to look around (that only turns the virtual view).", 12f, Style.DIM), lp(4))
+                addView(compassChip, lp(8))
+                addView(Style.caption(ctx, "Glasses"), lp(14))
+                addView(glassesText, lp(4))
+                addView(stereoChip, lp(6))
+                addView(small("Full screen (mirror mode)", Style.Kind.PRIMARY) { setFullScreen(true) }.apply { id = R.id.btnArGlasses }, lp(6))
+                addView(Style.caption(ctx, "Gates from here"), lp(14))
+                addView(gateText, lp(4))
+                addView(Style.text(ctx, getString(R.string.ar_safety), 12f, Style.YELLOW), lp(12))
+            })
+        }
+        setSectionContent(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(stage, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(panel, LinearLayout.LayoutParams(Style.dp(ctx, 300), -1))
+        })
+    }
+
+    private var lastX = 0f; private var lastY = 0f; private var downX = 0f; private var downY = 0f
+
+    private fun onStageTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { lastX = e.x; lastY = e.y; downX = e.x; downY = e.y }
+            MotionEvent.ACTION_MOVE -> {
+                if (!useCompass) {
+                    val h = glView.height.coerceAtLeast(1)
+                    val degPerPx = glassesFovY / h
+                    yawOffset -= (e.x - lastX) * degPerPx
+                    pitch = (pitch + (e.y - lastY) * degPerPx).coerceIn(-45.0, 30.0)
+                    rebuild()
+                }
+                lastX = e.x; lastY = e.y
+            }
+            MotionEvent.ACTION_UP -> if (fullScreen && kotlin.math.hypot(e.x - downX, e.y - downY) < Style.dp(this, 10)) setFullScreen(false)
+        }
+        return true
+    }
+
+    /** Mirror mode: the black AR view fills the whole screen (the glasses show the same picture). Tap to leave. */
+    fun setFullScreen(on: Boolean) {
+        fullScreen = on
+        panel.visibility = if (on) View.GONE else View.VISIBLE
+        (window.decorView.findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.getChildAt(0)?.let { root ->
+            (root as? LinearLayout)?.getChildAt(0)?.visibility = if (on) View.GONE else View.VISIBLE // the rail
+        }
+        if (on) toast("Tap the view to leave full screen.")
+        refresh()
+    }
+
+    fun stepViewpoint(d: Int) {
+        if (viewpoints.isEmpty()) return
+        gpsViewpoint = null
+        vpIndex = (vpIndex + d + viewpoints.size) % viewpoints.size
+        yawOffset = 0.0; pitch = -6.0
+        terrain.bind(proj, viewpoints[vpIndex].pos, 50.0)
+        rebuild()
+    }
+
+    /** Viewpoint at the current GPS position, facing the nearest gate. Labelled with its ± accuracy. */
+    fun useGps() {
+        if (!LocationHub.hasPermission(this)) { Ui.requestLocation(this); return }
+        val c = course ?: return
+        val f = LocationHub.displayFix() ?: run { toast("No GPS position yet."); return }
+        val e = proj.toLocal(f.point)
+        if (c.gates.none { Geo.distanceM(it.point, f.point) < 1500 }) { toast("You are ${Ui.distance(Geo.distanceM(f.point, c.gates.first().point))} from this course."); return }
+        val near = c.gates.map { proj.toLocal(it.point) }.minByOrNull { kotlin.math.hypot(it.east - e.east, it.north - e.north) }!!
+        val h = (Math.toDegrees(kotlin.math.atan2(near.east - e.east, near.north - e.north)) + 360) % 360
+        gpsViewpoint = ArPreview.Viewpoint("My GPS position", e, h, fromGps = true, accuracyM = f.accuracyM)
+        yawOffset = 0.0; pitch = -6.0
+        terrain.bind(proj, e, 50.0)
+        rebuild()
+    }
+
+    private fun chooseCourse() {
+        val items = Storage.listCourses(this).mapNotNull { f -> Storage.loadCourse(f)?.takeIf { it.gates.isNotEmpty() }?.let { f to it } }
+        if (items.isEmpty()) { toast("No saved courses yet: create one in the Course Creator."); return }
+        AlertDialog.Builder(this).setTitle("Course for the AR preview")
+            .setItems(items.map { (_, c) -> "${c.name} · ${c.gates.size} gates" }.toTypedArray()) { _, i -> setCourse(items[i].first) }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun compass(b: Double) = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(((b + 22.5) % 360) / 45).toInt()]
+
+    fun refresh() {
+        if (!::courseText.isInitialized) return
+        val c = course; val vp = viewpoint; val r = result
+        courseText.text = c?.name ?: "No course"
+        val heading = r?.frame?.camera?.let { cam -> (Math.toDegrees(kotlin.math.atan2((cam.targetX - cam.eyeX).toDouble(), -(cam.targetZ - cam.eyeZ).toDouble())) + 360) % 360 }
+        vpText.text = when {
+            c == null -> "Save a course in the Course Creator first, then come back here."
+            vp == null -> ""
+            else -> buildString {
+                append(vp.label)
+                if (vp.fromGps) append(vp.accuracyM?.let { String.format(Locale.US, " (GPS ±%.0f m: the view may be off by that much)", it) } ?: " (GPS, accuracy unknown)")
+                val p = proj.toGeo(vp.pos)
+                append(String.format(Locale.US, "\n%.6f, %.6f", p.lat, p.lon))
+                terrain.ground?.let { g -> (g as? com.skigatehud.core.geo.TerrainGround)?.elevationAt(vp.pos)?.let { append(String.format(Locale.US, " · ground %.1f m", it)) } }
+                    ?: append(" · no terrain: flat ground assumed")
+                heading?.let { append(String.format(Locale.US, "\nFacing %.0f° %s · eyes %.1f m above the snow", it, compass(it), AppPrefs.eyeHeightM)) }
+            }
+        }
+        compassChip.text = if (useCompass) "Aim with phone compass: on (±10° or worse)" else "Aim with phone compass: off"
+        stereoChip.text = if (AppPrefs.sideBySide) "Side-by-side 3D: on (glasses in SBS mode)" else "Side-by-side 3D: off (same image to both eyes)"
+        val disp = presentationDisplay()
+        glassesText.text = if (disp != null) "Showing on ${disp.name} (${disp.mode.physicalWidth}×${disp.mode.physicalHeight}) as a separate display. Black = see-through."
+            else "No separate glasses display found. In mirror mode the glasses show this screen: use Full screen."
+        gateText.text = when {
+            locked -> "Hidden: GPS shows you moving. Stop to see the preview."
+            r == null -> ""
+            else -> r.gates.joinToString("\n") { ArPreview.describe(it) }
+        }
+        val hud = if (c == null || vp == null) "" else String.format(Locale.US, "%s · %s · HEAD-RELATIVE", vp.label, heading?.let { "facing %.0f° %s".format(Locale.US, it, compass(it)) } ?: "")
+        hudPhone.text = if (locked) "Moving: preview hidden" else hud
+        glassesHud?.text = if (locked) "" else hud
+    }
+
+    // ------------------------------------------------------------------ glasses display
+
+    private fun presentationDisplay(): Display? =
+        getSystemService(DisplayManager::class.java)?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.firstOrNull()
+
+    private fun showOnGlasses() {
+        if (presentation != null) return
+        val d = presentationDisplay() ?: return
+        val ctx = this
+        presentation = object : Presentation(this, d) {
+            override fun onCreate(savedInstanceState: Bundle?) {
+                super.onCreate(savedInstanceState)
+                window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val gl = CourseGLView(context).apply { attachOnDemand { frame } }
+                val hud = Style.text(context, "", 12f, Color.argb(200, 230, 235, 240), Style.MEDIUM).apply { setPadding(Style.dp(ctx, 16), Style.dp(ctx, 10), 0, 0) }
+                setContentView(FrameLayout(context).apply {
+                    setBackgroundColor(Color.BLACK)
+                    addView(gl, FrameLayout.LayoutParams(-1, -1)); addView(hud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+                })
+                glassesGl = gl; glassesHud = hud
+            }
+            override fun onStart() { super.onStart(); glassesGl?.onResume() }
+            override fun onStop() { glassesGl?.onPause(); super.onStop() }
+        }.apply { setOnDismissListener { presentation = null; glassesGl = null; glassesHud = null }; show() }
+        Log.i(LocationHub.TAG, "AR preview on presentation display ${d.name}")
+        refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glView.onResume()
+        orientation?.start()
+        if (LocationHub.hasPermission(this)) LocationHub.acquire(this, this)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        showOnGlasses()
+        rebuild()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    override fun onPause() {
+        Choreographer.getInstance().removeFrameCallback(this)
+        LocationHub.release(this)
+        orientation?.stop()
+        glView.onPause()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onPause()
+    }
+
+    override fun onDestroy() { presentation?.dismiss(); presentation = null; super.onDestroy() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (fullScreen) setFullScreen(false) else @Suppress("DEPRECATION") super.onBackPressed() }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    companion object {
+        /** Typical adult eye distance; only used for the optional side-by-side mode. */
+        const val IPD_M = 0.063f
+    }
+}

@@ -154,6 +154,18 @@ object Polyline {
         return cur
     }
 
+    /** The first [lengthM] metres of the line (the whole line when it is shorter). */
+    fun trimTo(pts: List<Enu>, lengthM: Double): List<Enu> {
+        if (pts.size < 2 || lengthM >= length(pts)) return pts
+        val out = arrayListOf(pts.first()); var acc = 0.0
+        for ((a, b) in pts.zipWithNext()) {
+            val l = hypot(b.east - a.east, b.north - a.north)
+            if (acc + l >= lengthM) { out += at(pts, lengthM).first; return out }
+            out += b; acc += l
+        }
+        return out
+    }
+
     /** Points every [stepM] metres along the line (plus the end). */
     fun resample(pts: List<Enu>, stepM: Double): List<Enu> {
         if (pts.size < 2) return pts

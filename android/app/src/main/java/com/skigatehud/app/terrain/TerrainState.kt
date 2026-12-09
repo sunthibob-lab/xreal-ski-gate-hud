@@ -111,7 +111,7 @@ class TerrainState(private val activity: Activity, private val maxCells: Int = 1
         fun showSources(a: Activity) {
             val body = TextView(a).apply {
                 val p = Style.dp(a, 20); setPadding(p, Style.dp(a, 8), p, p); textSize = 13f
-                text = BuckHill.ATTRIBUTION + "\n\n" + TerrainRepository.ATTRIBUTION
+                text = BuckHill.ATTRIBUTION + "\n\n" + BuckHill.DNR_ATTRIBUTION + "\n\n" + TerrainRepository.ATTRIBUTION
             }
             AlertDialog.Builder(a).setTitle("Terrain data sources").setView(ScrollView(a).apply { addView(body) })
                 .setPositiveButton("Close", null).show()
