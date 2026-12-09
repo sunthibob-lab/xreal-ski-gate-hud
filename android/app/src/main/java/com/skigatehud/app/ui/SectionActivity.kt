@@ -38,7 +38,12 @@ abstract class SectionActivity : Activity() {
         SETTINGS("Settings", R.drawable.ic_nav_settings, R.id.navSettings, com.skigatehud.app.SettingsActivity::class.java),
         LIVE("Live Run", R.drawable.ic_nav_live, R.id.navLive, DashboardActivity::class.java, inRail = false),
         COURSE("Gate\nEditor", R.drawable.ic_nav_course, R.id.navCourse, CourseSetupActivity::class.java, inRail = false),
+        AR_CALIBRATE("AR\nCalibration", R.drawable.ic_glasses, R.id.navArCalibrate, com.skigatehud.app.glasses.ArCalibrationActivity::class.java, inRail = false),
+        AR_DIAGNOSTICS("AR\nDiagnostics", R.drawable.ic_glasses, R.id.navArDiagnostics, com.skigatehud.app.glasses.ArDiagnosticsActivity::class.java, inRail = false),
     }
+
+    /** The rail tab highlighted for this screen (AR calibration and diagnostics belong to AR Preview). */
+    private val railSection get() = when (section) { Section.AR_CALIBRATE, Section.AR_DIAGNOSTICS -> Section.AR; else -> section }
 
     abstract val section: Section
 
@@ -73,7 +78,7 @@ abstract class SectionActivity : Activity() {
     }
 
     private fun railItem(s: Section): View {
-        val selected = s == section
+        val selected = s == railSection
         val color = if (selected) Style.TEXT else Style.DIM
         val icon = ImageView(this).apply {
             setImageResource(s.icon); setColorFilter(if (selected) Style.ACCENT_FOR[s.ordinal % 2] else Style.DIM)

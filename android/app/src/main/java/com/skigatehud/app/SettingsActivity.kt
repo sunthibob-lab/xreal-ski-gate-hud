@@ -58,7 +58,10 @@ class SettingsActivity : SectionActivity() {
                 Style.button(ctx, "Download / update runs", null, Style.Kind.SECONDARY, 50) { SkiMapRepository.download(ctx) { render() }; render() }), lp(12))
             addView(section("AR preview", stereoChip,
                 Style.text(ctx, "Side-by-side only helps if the glasses are switched to their 3D (SBS) display mode; untested on hardware.", 13f, Style.DIM),
-                Style.caption(ctx, "Eye height above the snow"), eyeRow), lp(12))
+                Style.caption(ctx, "Eye height above the snow"), eyeRow,
+                Style.text(ctx, "Calibration: " + com.skigatehud.app.AppPrefs.calibration.describe(), 13f, Style.DIM),
+                tool("AR calibration (stationary)", R.id.btnSettingsCalibrate) { go(Section.AR_CALIBRATE) },
+                tool("AR diagnostics", R.id.btnSettingsDiagnostics) { go(Section.AR_DIAGNOSTICS) }), lp(12))
         }
         val right = Style.vbox(this).apply {
             addView(section("Other screens",

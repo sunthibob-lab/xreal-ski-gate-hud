@@ -22,6 +22,13 @@ namespace SkiGates
         public Material gateMaterial;
         [Tooltip("Course file name in Application.persistentDataPath (copy the GPX exported by the Android app there).")]
         public string courseFile = "course.gpx";
+        [Tooltip("Assumed eye height above the snow (m): the course ground is placed this far below the head.")]
+        public float eyeHeightM = 1.7f;
+
+        /// <summary>Intent extra the Android app (com.skigatehud.app) puts the course GPX text in.</summary>
+        public const string ExtraCourseGpx = "com.skigatehud.extra.COURSE_GPX";
+        public const string ExtraEyeHeight = "com.skigatehud.extra.EYE_HEIGHT_M";
+        string _courseOrigin = "";
 
         GeoCourse _course;
         LocalProjection _proj;
@@ -53,7 +60,8 @@ namespace SkiGates
             BuildHud();
 
             _aligned = new GameObject("North-aligned course").transform;
-            _aligned.position = new Vector3(xrCamera.transform.position.x, 0, xrCamera.transform.position.z);
+            // 3DoF: no head position, so the ground plane is a fixed eye height below the camera.
+            _aligned.position = new Vector3(xrCamera.transform.position.x, xrCamera.transform.position.y - eyeHeightM, xrCamera.transform.position.z);
             _view = new GameObject("Geo course").AddComponent<GeoCourseView>();
             _view.baseMaterial = gateMaterial;
             _view.transform.SetParent(_aligned, false);
@@ -71,8 +79,11 @@ namespace SkiGates
             string path = Path.Combine(Application.persistentDataPath, courseFile);
             try
             {
-                string xml = File.Exists(path) ? File.ReadAllText(path) : (Resources.Load<TextAsset>("course")?.text);
-                if (xml == null) { _notice.text = "No course found.\nCopy a GPX exported by the Android app to:\n" + path; return false; }
+                string xml = IntentCourseGpx();
+                if (xml != null) _courseOrigin = "from the Ski Gate HUD app";
+                else if (File.Exists(path)) { xml = File.ReadAllText(path); _courseOrigin = "from " + courseFile; }
+                else { xml = Resources.Load<TextAsset>("course")?.text; _courseOrigin = "built-in sample"; }
+                if (xml == null) { _notice.text = "No course found.\nOpen it from the Ski Gate HUD app (AR Preview > Open in Unity viewer)\nor copy a GPX exported by the Android app to:\n" + path; return false; }
                 _course = GeoCourse.ParseGpx(xml);
                 _proj = new LocalProjection(_course.Gates[0].Point);
                 return true;
@@ -84,7 +95,31 @@ namespace SkiGates
             }
         }
 
-        /// <summary>Viewer at the GPS position if usable and near the course, else 20 m uphill of gate 1.</summary>
+        /// <summary>
+        /// The GPX text the Android app passed in the launch intent (see ArPreviewActivity
+        /// "Open in Unity viewer"), or null. Uses Unity's documented AndroidJavaObject bridge.
+        /// </summary>
+        string IntentCourseGpx()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var intent = activity.Call<AndroidJavaObject>("getIntent"))
+                {
+                    if (intent == null) return null;
+                    float eye = intent.Call<float>("getFloatExtra", ExtraEyeHeight, 0f);
+                    if (eye >= 0.8f && eye <= 2.2f) eyeHeightM = eye;
+                    return intent.Call<string>("getStringExtra", ExtraCourseGpx);
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[SkiGates] No course in launch intent: " + e.Message); }
+#endif
+            return null;
+        }
+
+        /// <summary>Viewer at the GPS position if usable and near the course, else at the course start (or 20 m uphill of gate 1).</summary>
         void PlaceViewer(LocationInfo? fix)
         {
             double e, n;
@@ -94,6 +129,11 @@ namespace SkiGates
                 _proj.ToLocal(new GeoPoint(fix.Value.latitude, fix.Value.longitude), out e, out n);
                 _usingGps = true;
             }
+            else if (_course.Start.HasValue)
+            {
+                _proj.ToLocal(_course.Start.Value, out e, out n);
+                _usingGps = false;
+            }
             else
             {
                 double d = _course.DirectionDeg(0) * Math.PI / 180;
@@ -101,6 +141,8 @@ namespace SkiGates
                 _usingGps = false;
             }
             _view.Build(_course, _proj, e, n);
+            if (_aligned != null)
+                _aligned.position = new Vector3(xrCamera.transform.position.x, xrCamera.transform.position.y - eyeHeightM, xrCamera.transform.position.z);
         }
 
         void Update()
@@ -122,10 +164,12 @@ namespace SkiGates
             bool moving = _movement.Moving;
             _view.gameObject.SetActive(!moving);
             _status.text = (moving ? "COURSE HIDDEN WHILE MOVING · STOP TO VIEW\n" : "") +
-                           _course.Name + " · " + _course.Gates.Count + " gates · " +
+                           _course.Name + " (" + _courseOrigin + ") · " + _course.Gates.Count + " gates · " +
                            (_usingGps ? "viewer at your GPS position (±" + Input.location.lastData.horizontalAccuracy.ToString("0") + " m)"
-                               : _locationOk ? "viewer above gate 1 (no usable GPS)" : "viewer above gate 1 (location unavailable: set Active Input Handling to Both)") +
-                           "\nHead tracking: 3DoF rotation (Air 2). No 6DoF, no spatial anchors. Positions ±several m.";
+                               : (_course.Start.HasValue ? "viewer at the course start" : "viewer 20 m above gate 1") +
+                                 (_locationOk ? " (no usable GPS)" : " (location unavailable: set Active Input Handling to Both)")) +
+                           (_view.UsedElevation ? " · heights from the course file's lidar elevations (estimated ground)" : " · no elevations in file: drawn flat") +
+                           "\nHEAD-RELATIVE, NOT WORLD-LOCKED: 3DoF rotation only (Air 2). No 6DoF, no spatial anchors. Positions ±several m.";
         }
 
         /// <summary>

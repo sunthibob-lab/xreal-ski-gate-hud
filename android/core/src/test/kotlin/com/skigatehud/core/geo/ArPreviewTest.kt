@@ -57,6 +57,55 @@ class ArPreviewTest {
         assertFalse(r.gates[0].hiddenBySlope); assertTrue(r.gates[1].hiddenBySlope)
     }
 
+    @Test fun partlyHiddenGatesForeshorteningAndSuggestedPitch() {
+        // A low rise 40-45 m out hides the foot of a gate at 100 m but not its pole tops.
+        val rise = object : Ground {
+            override fun heightAt(e: Enu) = if (e.north in 40.0..45.0) 1.2 else 0.0
+            override val description = "test rise"
+        }
+        val g = { e: Enu, c: com.skigatehud.core.GateColor -> GeoGate(proj.toGeo(e), c, widthM = 4.0) }
+        val c = GeoCourse("r", listOf(g(Enu(0.0, 20.0), com.skigatehud.core.GateColor.RED), g(Enu(0.0, 100.0), com.skigatehud.core.GateColor.BLUE)))
+        val r = ArPreview.build(c, proj, rise, Enu(0.0, 0.0), 1.7, 0.0, 0.0, 23.5f, 1.7f)
+        assertFalse(r.gates[1].hiddenBySlope); assertTrue(r.gates[1].baseHidden); assertFalse(r.gates[0].baseHidden)
+        // Seen straight down the course: full width, 2·atan(2/20).
+        assertEquals(Math.toDegrees(2 * kotlin.math.atan(2.0 / 20)), r.gates[0].angularWidthDeg, 0.05)
+        // Seen from the side the gate is foreshortened to almost nothing.
+        val side = ArPreview.build(c, proj, rise, Enu(-30.0, 20.0), 1.7, 90.0, 0.0, 23.5f, 1.7f)
+        assertTrue(side.gates[0].angularWidthDeg < 0.5)
+        // Suggested pitch: gates ahead below the eye give a downward pitch; none ahead gives the fallback.
+        val flat = object : Ground { override fun heightAt(e: Enu) = -0.1 * e.north; override val description = "slope" }
+        val down = ArPreview.build(c, proj, flat, Enu(0.0, 0.0), 1.7, 0.0, 0.0, 23.5f, 1.7f)
+        assertTrue(ArPreview.suggestedPitchDeg(down.gates) < -2.0)
+        assertEquals(-6.0, ArPreview.suggestedPitchDeg(emptyList()), 0.0)
+        // The calibration's distance offset moves the eye back along the view direction.
+        val back = ArPreview.build(c, proj, rise, Enu(0.0, 0.0), 1.7, 0.0, 0.0, 23.5f, 1.7f, calibration = com.skigatehud.core.ArCalibration(distanceOffsetM = 5f))
+        assertEquals(-5.0, back.eye.north, 1e-9); assertEquals(25.0, back.gates[0].distanceM, 1e-6)
+        assertTrue(back.frame.calibration != null); assertTrue(r.frame.calibration == null)
+    }
+
+    @Test fun inspectionCamerasAndOffRunGates() {
+        val local = course.gates.map { proj.toLocal(it.point) }
+        val s = course.start?.let(proj::toLocal); val f = course.finish?.let(proj::toLocal)
+        CourseInspection.View.values().forEach { v -> assertTrue(v.name, CourseInspection.camera(v, local, s, f, 3) != null) }
+        val gate = CourseInspection.camera(CourseInspection.View.GATE, local, s, f, 3)!!
+        assertEquals(local[3].east, gate.center.east, 1e-9)
+        val toNext = (Math.toDegrees(kotlin.math.atan2(local[4].east - local[3].east, local[4].north - local[3].north)) + 360) % 360
+        assertEquals(toNext, gate.yawDeg, 1e-9)
+        val fromStart = CourseInspection.camera(CourseInspection.View.FROM_START, local, s, f)!!
+        val fromFinish = CourseInspection.camera(CourseInspection.View.FROM_FINISH, local, s, f)!!
+        assertEquals(180.0, ((fromFinish.yawDeg - fromStart.yawDeg) % 360 + 360) % 360, 1e-9)
+        // Off-run: everything east of the course centre "off the run".
+        val cx = local.sumOf { it.east } / local.size
+        val off = CourseInspection.offRun(local) { it.east <= cx }
+        assertEquals(local.indices.filter { local[it].east > cx }, off)
+        val lines = CourseInspection.lines(course, local, off.toSet())
+        assertEquals(course.gates.size, lines.size)
+        assertTrue(lines[0].isRed && !lines[1].isRed)
+        assertTrue(lines.filter { it.offRun == true }.all { "OFF RUN" in it.format() })
+        assertTrue(lines.drop(1).all { it.fromPrevM != null && it.elevationM != null })
+        assertEquals(null, CourseInspection.camera(CourseInspection.View.OVERVIEW, emptyList(), null, null))
+    }
+
     @Test fun air2VerticalFieldOfView() {
         assertEquals(23.5, ArPreview.verticalFovDeg(46.0, 1920, 1080), 0.1)
         assertTrue("not world-locked" in ArPreview.Tracking.HEAD_RELATIVE.label)

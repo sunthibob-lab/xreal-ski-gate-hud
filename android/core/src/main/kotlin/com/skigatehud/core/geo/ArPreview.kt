@@ -1,5 +1,6 @@
 package com.skigatehud.core.geo
 
+import com.skigatehud.core.ArCalibration
 import com.skigatehud.core.CameraPose
 import com.skigatehud.core.SceneFrame
 import java.util.Locale
@@ -34,9 +35,16 @@ object ArPreview {
 
     data class Viewpoint(val label: String, val pos: Enu, val headingDeg: Double, val fromGps: Boolean = false, val accuracyM: Double? = null)
 
-    /** A gate as seen from the viewpoint. Bearings are compass degrees; relative ones are from the view direction. */
+    /**
+     * A gate as seen from the viewpoint. Bearings are compass degrees; relative ones are from the view direction.
+     * [hiddenBySlope]: the terrain hides the whole gate (even the pole tops), so it is not drawn.
+     * [baseHidden]: the pole tops are visible but the foot of the gate is behind a rise (drawn; partly hidden in reality).
+     * [angularWidthDeg]: angle between the outer poles as seen from the eye, including foreshortening when the
+     * gate is seen from the side (gates face along the course direction).
+     */
     data class GateView(val index: Int, val distanceM: Double, val bearingDeg: Double, val relBearingDeg: Double,
-                        val elevationDeg: Double, val hiddenBySlope: Boolean, val inView: Boolean)
+                        val elevationDeg: Double, val hiddenBySlope: Boolean, val inView: Boolean,
+                        val baseHidden: Boolean = false, val angularWidthDeg: Double = 0.0)
 
     /**
      * Standard viewpoints: the start looking at gate 1, each gate looking at the next one, and
@@ -72,21 +80,30 @@ object ArPreview {
         return false
     }
 
-    data class Result(val frame: SceneFrame, val gates: List<GateView>, val eyeHeightM: Double)
+    /** [eye] is where the view is actually drawn from (the viewpoint moved by the calibration's distance offset). */
+    data class Result(val frame: SceneFrame, val gates: List<GateView>, val eyeHeightM: Double, val eye: Enu = Enu(0.0, 0.0), val eyeGroundM: Double? = null)
 
     /**
-     * The scene from [eye] (on the ground, eyes [eyeHeightM] above it) looking towards [yawDeg]
+     * The scene from [viewpoint] (on the ground, eyes [eyeHeightM] above it) looking towards [yawDeg]
      * (compass) and [pitchDeg] (up positive). Gates the slope hides are left out and reported.
+     * [calibration] (from the calibration screen) magnifies ([ArCalibration.sizeScale]), moves the
+     * viewpoint back or forward along the view direction, and shifts / rolls the image at render time.
      */
-    fun build(course: GeoCourse, projection: LocalProjection, ground: Ground, eye: Enu, eyeHeightM: Double,
-              yawDeg: Double, pitchDeg: Double, fovYDeg: Float, aspect: Float, stereoIpdM: Float = 0f): Result {
-        val eyeGround = ground.heightAt(eye) ?: 0.0
+    fun build(course: GeoCourse, projection: LocalProjection, ground: Ground, viewpoint: Enu, eyeHeightM: Double,
+              yawDeg: Double, pitchDeg: Double, fovYDeg: Float, aspect: Float, stereoIpdM: Float = 0f,
+              calibration: ArCalibration = ArCalibration.DEFAULT): Result {
+        val yawR = Math.toRadians(yawDeg)
+        val back = calibration.distanceOffsetM.toDouble()
+        val eye = if (back == 0.0) viewpoint else Enu(viewpoint.east - back * sin(yawR), viewpoint.north - back * cos(yawR))
+        val fovY = calibration.scaledFovYDeg(fovYDeg)
+        val eyeGroundOrNull = ground.heightAt(eye)
+        val eyeGround = eyeGroundOrNull ?: 0.0
         val eyeH = eyeGround + eyeHeightM
         val yaw = Math.toRadians(yawDeg); val pitch = Math.toRadians(pitchDeg)
         val fx = sin(yaw) * cos(pitch); val fn = cos(yaw) * cos(pitch); val fy = sin(pitch)
         val cam = CameraPose(LocalProjection.sceneX(eye), eyeH.toFloat(), LocalProjection.sceneZ(eye),
             (eye.east + fx * 10).toFloat(), (eyeH + fy * 10).toFloat(), (-(eye.north + fn * 10)).toFloat())
-        val halfV = fovYDeg / 2.0
+        val halfV = fovY / 2.0
         val halfH = Math.toDegrees(kotlin.math.atan(kotlin.math.tan(Math.toRadians(halfV)) * aspect))
         val views = course.gates.mapIndexed { i, g ->
             val e = projection.toLocal(g.point)
@@ -96,12 +113,29 @@ object ArPreview {
             var rel = b - yawDeg; while (rel > 180) rel -= 360; while (rel < -180) rel += 360
             val el = Math.toDegrees(atan2(gh + GeoSceneBuilder.POLE_M / 2 - eyeH, d))
             val hidden = d > 1.0 && blocked(ground, eye, eyeH, e, gh + GeoSceneBuilder.POLE_M)
-            GateView(i, d, b, rel, el, hidden, kotlin.math.abs(rel) <= halfH && kotlin.math.abs(el - pitchDeg) <= halfV)
+            val baseHidden = !hidden && d > 1.0 && blocked(ground, eye, eyeH, e, gh + 0.3)
+            // Foreshortening: the gate's poles stand across the course direction.
+            val across = Math.toRadians(course.directionDeg(i) + 90 - b)
+            val apparent = g.widthM * kotlin.math.abs(sin(across))
+            val angW = Math.toDegrees(2 * kotlin.math.atan2(apparent / 2, d.coerceAtLeast(0.1)))
+            GateView(i, d, b, rel, el, hidden, kotlin.math.abs(rel) <= halfH && kotlin.math.abs(el - pitchDeg) <= halfV, baseHidden, angW)
         }
         val skip = views.filter { it.hiddenBySlope }.map { it.index }.toSet()
         val frame = GeoSceneBuilder.build(course, projection, cam, GeoOverlay(realisticGates = true), fogEnd = 450f,
-            fovYDeg = fovYDeg, hill = ground, terrain = null, seeThrough = true, skipGates = skip)
-        return Result(frame.copy(stereoIpdM = stereoIpdM), views, eyeHeightM)
+            fovYDeg = fovY, hill = ground, terrain = null, seeThrough = true, skipGates = skip)
+        return Result(frame.copy(stereoIpdM = stereoIpdM, calibration = calibration.takeIf { !it.isDefault }), views, eyeHeightM, eye, eyeGroundOrNull)
+    }
+
+    /**
+     * A pitch (degrees, up positive) that centres the visible gates ahead vertically: the median
+     * elevation angle of the gates within ±[halfWidthDeg] of the view direction that the slope does
+     * not hide. [fallbackDeg] when none qualify. Clamped to −30..+15°.
+     */
+    fun suggestedPitchDeg(views: List<GateView>, halfWidthDeg: Double = 25.0, fallbackDeg: Double = -6.0): Double {
+        val el = views.filter { !it.hiddenBySlope && kotlin.math.abs(it.relBearingDeg) <= halfWidthDeg && it.distanceM > 3.0 }
+            .map { it.elevationDeg }.sorted()
+        if (el.isEmpty()) return fallbackDeg
+        return el[el.size / 2].coerceIn(-30.0, 15.0)
     }
 
     /** Vertical field of view of a display with [diagonalDeg] diagonal FOV and the given pixel aspect. */
@@ -110,6 +144,6 @@ object ArPreview {
         return Math.toDegrees(2 * kotlin.math.atan(t))
     }
 
-    fun describe(v: GateView): String = String.format(Locale.US, "Gate %d: %.0f m, bearing %.0f°%s", v.index + 1, v.distanceM, v.bearingDeg,
-        when { v.hiddenBySlope -> " · behind the slope"; !v.inView -> " · outside the view"; else -> "" })
+    fun describe(v: GateView): String = String.format(Locale.US, "Gate %d: %.0f m, bearing %.0f°, %.1f° wide%s", v.index + 1, v.distanceM, v.bearingDeg, v.angularWidthDeg,
+        when { v.hiddenBySlope -> " · behind the slope (not drawn)"; v.baseHidden -> " · base behind a rise"; !v.inView -> " · outside the view"; else -> "" })
 }

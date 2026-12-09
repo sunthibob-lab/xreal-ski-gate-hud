@@ -11,7 +11,7 @@ import javax.microedition.khronos.egl.EGLDisplay
 class CourseGLView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     GLSurfaceView(context, attrs) {
 
-    private var renderer: GateRenderer? = null
+    var renderer: GateRenderer? = null; private set
 
     init {
         setEGLContextClientVersion(3)

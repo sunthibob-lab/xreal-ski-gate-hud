@@ -38,6 +38,7 @@ import com.skigatehud.core.SceneFrame
 import com.skigatehud.core.ScreenMath
 import com.skigatehud.core.geo.BuckHill
 import com.skigatehud.core.geo.CourseGenerator
+import com.skigatehud.core.geo.CourseInspection
 import com.skigatehud.core.geo.Enu
 import com.skigatehud.core.geo.GeoCameras
 import com.skigatehud.core.geo.GeoCourse
@@ -206,6 +207,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         SkiMapRepository.loadCached(this) { onSkiMap(it) }
         intent.getStringExtra(EXTRA_COURSE_FILE)?.let { n -> File(Storage.coursesDir(this), n).takeIf { it.isFile }?.let { open(it) } }
         applyEndpointExtras(intent)
+        if (!explore && intent.getBooleanExtra(EXTRA_INSPECT, false) && course.gates.isNotEmpty()) { openPreview(); inspectView(CourseInspection.View.OVERVIEW) }
         refresh()
     }
 
@@ -658,12 +660,19 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         previewText = Style.text(this, "", 14f, Style.TEXT).apply { setLineSpacing(Style.dp(ctx, 2).toFloat(), 1f) }
         previewTable = Style.text(this, "", 12f, Style.TEXT, android.graphics.Typeface.MONOSPACE).apply { id = R.id.previewTable; setLineSpacing(Style.dp(ctx, 3).toFloat(), 1f) }
         orbitChip = toggle("") { orbit = !orbit; refresh() }
+        inspectText = Style.text(this, "", 13f, Style.TEXT).apply { id = R.id.inspectText }
         previewPanel = Style.vbox(this).apply {
             val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
             addView(Style.caption(ctx, "Course preview · not saved yet", Style.YELLOW))
             addView(Style.text(ctx, "", 22f, Style.TEXT, Style.CONDENSED).also { previewTitle = it }, lp(4))
             addView(Style.card(ctx, 10).apply { addView(previewText) }, lp(8))
             addView(orbitChip, lp(8))
+            addView(Style.caption(ctx, "Inspect in 3D"), lp(12))
+            addView(Style.text(ctx, getString(R.string.inspect_explain), 12f, Style.DIM), lp(4))
+            addView(pair(small("Overview") { inspectView(CourseInspection.View.OVERVIEW) }, small("Side view") { inspectView(CourseInspection.View.SIDE) }), lp(6))
+            addView(pair(small("From start") { inspectView(CourseInspection.View.FROM_START) }, small("From finish") { inspectView(CourseInspection.View.FROM_FINISH) }), lp(6))
+            addView(pair(small("◀ Gate") { stepInspectGate(-1) }.apply { id = R.id.btnInspectPrev }, small("Gate ▶") { stepInspectGate(1) }.apply { id = R.id.btnInspectNext }), lp(6))
+            addView(inspectText, lp(6))
             addView(Style.caption(ctx, "Gates · lat, lon · elevation · from previous · height change"), lp(12))
             addView(previewTable, lp(4))
             addView(Style.button(ctx, "Save course", null, Style.Kind.PRIMARY, 56) { closePreview(); save() }.apply { id = R.id.btnConfirmSave }, lp(12))
@@ -753,6 +762,52 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         refresh()
     }
 
+    /** Gate shown by the gate close-up (inspection). */
+    var inspectGate = 0; private set
+    var inspectMode: CourseInspection.View? = null; private set
+    private lateinit var inspectText: TextView
+
+    /** Points the 3D camera at the course from a preset viewpoint (desk inspection; not the AR view). */
+    fun inspectView(v: CourseInspection.View, gate: Int = inspectGate) {
+        val o = CourseInspection.camera(v, local, start, finish, gate) ?: run { toast("No course yet."); return }
+        inspectMode = v; orbit = false
+        if (v == CourseInspection.View.GATE) { inspectGate = gate.coerceIn(0, local.size - 1); selected = inspectGate }
+        camCenter = o.center; camDist = o.distanceM; camYaw = o.yawDeg; camPitch = o.pitchDeg
+        refresh()
+    }
+
+    fun stepInspectGate(d: Int) {
+        if (local.isEmpty()) return
+        val next = if (inspectMode == CourseInspection.View.GATE) (inspectGate + d + local.size) % local.size else if (d > 0) 0 else local.size - 1
+        inspectView(CourseInspection.View.GATE, next)
+    }
+
+    /** Gates outside the mapped ski runs, or null when no run data is loaded (check not possible). */
+    fun offRunGates(): Set<Int>? = if (skiMap.runs.isEmpty()) null else CourseInspection.offRun(local) { onMappedRun(it, skiLocal) }.toSet()
+
+    private fun inspectSummary(): String {
+        val off = offRunGates()
+        val mode = inspectMode
+        val head = when {
+            mode == null -> "Choose a view."
+            mode == CourseInspection.View.GATE && inspectGate < course.gates.size -> {
+                val c = previewCourse()
+                val line = CourseInspection.lines(c, local, off)[inspectGate]
+                "Gate ${inspectGate + 1} of ${local.size} · " + (if (line.isRed) "red" else "blue") +
+                    (line.elevationM?.let { String.format(Locale.US, " · %.1f m elevation", it) } ?: " · elevation unknown") +
+                    (line.fromPrevM?.let { String.format(Locale.US, " · %.0f m from gate %d", it, inspectGate) } ?: "") +
+                    (line.dropFromPrevM?.let { String.format(Locale.US, " (%.1f m lower)", it) } ?: "") +
+                    when (line.offRun) { true -> "\n⚠ Not on a mapped run"; false -> "\nOn a mapped run"; null -> "" }
+            }
+            else -> mode.label
+        }
+        return head + "\n" + when {
+            off == null -> "Run check: no run data (download runs to check)."
+            off.isEmpty() -> "All ${local.size} gates are on mapped runs."
+            else -> "⚠ Outside mapped runs: gate " + off.sorted().joinToString(", ") { "${it + 1}" } + " (amber ring on the 3D view)."
+        }
+    }
+
     fun closePreview() {
         if (!previewing) return
         previewing = false; orbit = false
@@ -781,9 +836,11 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         }
         previewTable.text = buildString {
             c.start?.let { append(String.format(Locale.US, " S  start %.6f, %.6f  %s\n", it.lat, it.lon, it.altM?.let { a -> "%.1f m".format(Locale.US, a) } ?: "")) }
-            sm.rows.forEach { append(sm.formatRow(it)).append("  ").append(it.gate.status.short).append('\n') }
+            val off = offRunGates()
+            sm.rows.forEach { append(sm.formatRow(it)).append("  ").append(it.gate.status.short); if (off != null && it.index in off) append("  ⚠ OFF RUN"); append('\n') }
             c.finish?.let { append(String.format(Locale.US, " F  finish %.6f, %.6f  %s", it.lat, it.lon, it.altM?.let { a -> "%.1f m".format(Locale.US, a) } ?: "")) }
         }
+        inspectText.text = inspectSummary()
         orbitChip.text = if (orbit) "Rotating the 3D view ⟳ (tap to stop)" else "Rotate the 3D view ⟳"
         orbitChip.background = Style.rounded(if (orbit) Style.SURFACE2 else Style.SURFACE, 12f, this, Style.STROKE)
     }
@@ -1426,7 +1483,8 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
                 canvas.drawText(s, p.x, p.y - 9 * d, num.apply { color = Color.parseColor("#06140E") })
                 num.color = Color.WHITE
             }
-            // Gate numbers.
+            // Gate numbers. Gates outside mapped runs: orange ring and ⚠.
+            val off = offRunGates()
             local.forEachIndexed { i, e ->
                 val top = sm.project(e.east.toFloat(), ground(e) + GeoSceneBuilder.POLE_M * minOf(gateScale, 4f) + 0.6f, -e.north.toFloat()) ?: return@forEachIndexed
                 val r = 10 * d
@@ -1440,6 +1498,10 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
                     GateSource.PLANNED -> { fill.color = Color.argb(110, Color.red(col), Color.green(col), Color.blue(col)); canvas.drawCircle(top.x, top.y - r, r, fill) }
                 }
                 if (i == selected) canvas.drawCircle(top.x, top.y - r, r + 3 * d, ring)
+                if (off != null && i in off) {
+                    canvas.drawCircle(top.x, top.y - r, r + 6 * d, stroke.apply { color = Style.YELLOW; strokeWidth = 3.5f * d }); stroke.strokeWidth = 2 * d; stroke.color = Color.WHITE
+                    text(canvas, "⚠ off run", top.x, top.y - 2 * r - 10 * d, label.apply { color = Style.YELLOW }); label.color = Color.WHITE
+                }
                 canvas.drawText((i + 1).toString(), top.x, top.y - r + 4 * d, num)
                 if (gt.source != GateSource.PLANNED) text(canvas, gt.status.short + (gt.uncertaintyM?.let { String.format(Locale.US, " ±%.0f m", it) } ?: ""), top.x, top.y - 2 * r - 4 * d, label)
             }
@@ -1501,6 +1563,8 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         private val routeExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "route").apply { isDaemon = true } }
         const val FOV = 45f
         const val EXTRA_COURSE_FILE = "course_file"
+        /** With [EXTRA_COURSE_FILE]: open straight into the 3D inspection (from the AR Preview). */
+        const val EXTRA_INSPECT = "inspect"
         const val EXTRA_START_LAT = "start_lat"; const val EXTRA_START_LON = "start_lon"
         const val EXTRA_FINISH_LAT = "finish_lat"; const val EXTRA_FINISH_LON = "finish_lon"
         const val LENGTH_STEP_M = 20.0

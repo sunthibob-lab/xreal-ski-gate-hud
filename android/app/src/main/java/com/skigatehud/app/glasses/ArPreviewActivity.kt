@@ -67,6 +67,8 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     /** View direction offsets from the viewpoint's heading, set by dragging. */
     var yawOffset = 0.0; private set
     var pitch = -6.0; private set
+    /** Next rebuild sets [pitch] to [ArPreview.suggestedPitchDeg] (new course / viewpoint / "Face the course"). */
+    private var autoPitch = true
     var useCompass = false; private set
     var gpsViewpoint: ArPreview.Viewpoint? = null; private set
     var result: ArPreview.Result? = null; private set
@@ -79,6 +81,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var vpText: TextView
     private lateinit var glassesText: TextView
     private lateinit var gateText: TextView
+    private lateinit var calText: TextView
     private lateinit var stereoChip: TextView
     private lateinit var compassChip: TextView
     private lateinit var panel: View
@@ -111,7 +114,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     fun setCourse(f: File?) {
         val c = f?.let { Storage.loadCourse(it) }?.takeIf { it.gates.isNotEmpty() }
         course = c; courseFile = f.takeIf { c != null }
-        gpsViewpoint = null; vpIndex = 0; yawOffset = 0.0; pitch = -6.0
+        gpsViewpoint = null; vpIndex = 0; yawOffset = 0.0; pitch = -6.0; autoPitch = true
         if (c != null) {
             val center = c.start ?: c.gates.first().point
             proj = if (BuckHill.contains(center)) LocalProjection(BuckHill.CENTER) else LocalProjection(center)
@@ -139,8 +142,14 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         }
         val heading = if (useCompass) orientation?.takeIf { it.ready }?.headingDeg() ?: vp.headingDeg else vp.headingDeg + yawOffset
         val ground = terrain.ground ?: HillModel.FLAT
-        val r = ArPreview.build(c, proj, ground, vp.pos, AppPrefs.eyeHeightM, heading, pitch, glassesFovY, 16f / 9f,
-            if (AppPrefs.sideBySide) IPD_M else 0f)
+        fun build() = ArPreview.build(c, proj, ground, vp.pos, AppPrefs.eyeHeightM, heading, pitch, glassesFovY, 16f / 9f,
+            if (AppPrefs.sideBySide) IPD_M else 0f, AppPrefs.calibration)
+        var r = build()
+        if (autoPitch && terrain.ground != null) {
+            // Look at the visible gates ahead (their median elevation angle), not at a fixed −6°.
+            pitch = ArPreview.suggestedPitchDeg(r.gates, fallbackDeg = pitch); autoPitch = false
+            r = build()
+        }
         result = r
         frame = if (locked) r.frame.copy(boxes = emptyList()) else r.frame
         refresh(); requestRender()
@@ -184,6 +193,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         vpText = Style.text(this, "", 14f, Style.TEXT)
         glassesText = Style.text(this, "", 13f, Style.DIM)
         gateText = Style.text(this, "", 13f, Style.DIM, android.graphics.Typeface.MONOSPACE)
+        calText = Style.text(this, "", 12f, Style.DIM)
         stereoChip = chip { AppPrefs.setSideBySide(this, !AppPrefs.sideBySide); rebuild() }.apply { id = R.id.btnArStereo }
         compassChip = chip { useCompass = !useCompass; if (useCompass && orientation == null) { useCompass = false; toast("This device has no rotation sensor.") }; rebuild() }
         val trackingCard = Style.card(this, 10).apply {
@@ -201,13 +211,20 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
                 addView(Style.caption(ctx, "Viewpoint"), lp(14))
                 addView(vpText, lp(4))
                 addView(pair(small("◀ Previous") { stepViewpoint(-1) }, small("Next ▶") { stepViewpoint(1) }.apply { id = R.id.btnArViewpoint }), lp(6))
-                addView(pair(small("My GPS position", Style.Kind.QUIET) { useGps() }, small("Face the course", Style.Kind.QUIET) { yawOffset = 0.0; pitch = -6.0; rebuild() }), lp(6))
+                addView(pair(small("My GPS position", Style.Kind.QUIET) { useGps() }, small("Face the course", Style.Kind.QUIET) { yawOffset = 0.0; autoPitch = true; rebuild() }), lp(6))
                 addView(Style.text(ctx, "Drag the black view to look around (that only turns the virtual view).", 12f, Style.DIM), lp(4))
                 addView(compassChip, lp(8))
                 addView(Style.caption(ctx, "Glasses"), lp(14))
                 addView(glassesText, lp(4))
                 addView(stereoChip, lp(6))
                 addView(small("Full screen (mirror mode)", Style.Kind.PRIMARY) { setFullScreen(true) }.apply { id = R.id.btnArGlasses }, lp(6))
+                addView(calText, lp(8))
+                addView(pair(small("Calibrate") { go(Section.AR_CALIBRATE) }.apply { id = R.id.btnArCalibrate },
+                    small("Diagnostics") { go(Section.AR_DIAGNOSTICS) }.apply { id = R.id.btnArDiagnostics }), lp(6))
+                addView(Style.caption(ctx, "Other viewers"), lp(14))
+                addView(small("Inspect the course in 3D", Style.Kind.QUIET) { inspect() }.apply { id = R.id.btnArInspect }, lp(6))
+                addView(small("Open in Unity viewer (3DoF)", Style.Kind.QUIET) { openUnityViewer() }.apply { id = R.id.btnArUnity }, lp(6))
+                addView(Style.text(ctx, getString(R.string.ar_unity_explain), 12f, Style.DIM), lp(4))
                 addView(Style.caption(ctx, "Gates from here"), lp(14))
                 addView(gateText, lp(4))
                 addView(Style.text(ctx, getString(R.string.ar_safety), 12f, Style.YELLOW), lp(12))
@@ -255,7 +272,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         if (viewpoints.isEmpty()) return
         gpsViewpoint = null
         vpIndex = (vpIndex + d + viewpoints.size) % viewpoints.size
-        yawOffset = 0.0; pitch = -6.0
+        yawOffset = 0.0; autoPitch = true
         terrain.bind(proj, viewpoints[vpIndex].pos, 50.0)
         rebuild()
     }
@@ -270,7 +287,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         val near = c.gates.map { proj.toLocal(it.point) }.minByOrNull { kotlin.math.hypot(it.east - e.east, it.north - e.north) }!!
         val h = (Math.toDegrees(kotlin.math.atan2(near.east - e.east, near.north - e.north)) + 360) % 360
         gpsViewpoint = ArPreview.Viewpoint("My GPS position", e, h, fromGps = true, accuracyM = f.accuracyM)
-        yawOffset = 0.0; pitch = -6.0
+        yawOffset = 0.0; autoPitch = true
         terrain.bind(proj, e, 50.0)
         rebuild()
     }
@@ -311,11 +328,54 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         gateText.text = when {
             locked -> "Hidden: GPS shows you moving. Stop to see the preview."
             r == null -> ""
-            else -> r.gates.joinToString("\n") { ArPreview.describe(it) }
+            else -> String.format(Locale.US, "%d of %d gates drawn (%d hidden by the slope), %d in the glasses' view\n",
+                r.gates.count { !it.hiddenBySlope }, r.gates.size, r.gates.count { it.hiddenBySlope }, r.gates.count { it.inView && !it.hiddenBySlope }) +
+                r.gates.joinToString("\n") { ArPreview.describe(it) }
         }
+        calText.text = "Calibration: " + AppPrefs.calibration.describe() + if (AppPrefs.calibration.isDefault) "" else " (chosen by eye, applied here)"
+        publishStatus(heading, disp)
         val hud = if (c == null || vp == null) "" else String.format(Locale.US, "%s · %s · HEAD-RELATIVE", vp.label, heading?.let { "facing %.0f° %s".format(Locale.US, it, compass(it)) } ?: "")
         hudPhone.text = if (locked) "Moving: preview hidden" else hud
         glassesHud?.text = if (locked) "" else hud
+    }
+
+    /** Shares what this screen is doing with the AR diagnostics page (values computed here or reported by Android). */
+    private fun publishStatus(heading: Double?, disp: Display?) {
+        val c = course; val vp = viewpoint; val r = result
+        ArStatus.last = ArStatus.Snapshot(
+            updatedMs = System.currentTimeMillis(), courseName = c?.name, viewpointLabel = vp?.label,
+            viewpointLatLon = vp?.let { val p = proj.toGeo(it.pos); String.format(Locale.US, "%.6f, %.6f", p.lat, p.lon) },
+            viewpointFromGps = vp?.fromGps == true, gpsAccuracyM = vp?.accuracyM,
+            groundElevationM = r?.eyeGroundM, headingDeg = heading, pitchDeg = pitch, tracking = tracking.label,
+            stereo = AppPrefs.sideBySide, calibrated = !AppPrefs.calibration.isDefault,
+            outputDisplay = disp?.let { "${it.name} (display ${it.displayId}, ${it.mode.physicalWidth}×${it.mode.physicalHeight})" },
+            gatesTotal = r?.gates?.size ?: 0, gatesDrawn = r?.gates?.count { !it.hiddenBySlope } ?: 0,
+            gatesInView = r?.gates?.count { it.inView && !it.hiddenBySlope } ?: 0, hiddenWhileMoving = locked,
+            phoneFrames = glView.renderer?.frameCount ?: 0, glassesFrames = glassesGl?.renderer?.frameCount, fullScreen = fullScreen)
+    }
+
+    /** Opens the course in the Course Creator's 3D inspection view. */
+    fun inspect() {
+        val f = courseFile ?: run { toast("No saved course to inspect."); return }
+        go(Section.MAP) { putExtra(HillMapActivity.EXTRA_COURSE_FILE, f.name); putExtra(HillMapActivity.EXTRA_INSPECT, true) }
+    }
+
+    /**
+     * Starts the separate Unity viewer (package [UNITY_PACKAGE]) with this course, if it is installed.
+     * The Unity viewer reads head rotation through the XREAL XR plugin; it is built separately in the
+     * Unity Editor and has not been run on hardware by this project.
+     */
+    fun openUnityViewer() {
+        val c = course ?: run { toast("No course loaded."); return }
+        val launch = packageManager.getLaunchIntentForPackage(UNITY_PACKAGE)
+        if (launch == null) {
+            AlertDialog.Builder(this).setTitle("Unity viewer not installed")
+                .setMessage(getString(R.string.ar_unity_missing, UNITY_PACKAGE))
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        launch.putExtra(EXTRA_COURSE_GPX, com.skigatehud.core.geo.Gpx.writeCourse(c)).putExtra(EXTRA_EYE_HEIGHT, AppPrefs.eyeHeightM.toFloat())
+        startActivity(launch)
     }
 
     // ------------------------------------------------------------------ glasses display
@@ -376,5 +436,10 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     companion object {
         /** Typical adult eye distance; only used for the optional side-by-side mode. */
         const val IPD_M = 0.063f
+        /** The Unity viewer's application id (unity/XrealSkiGates, Editor/SkiGatesSetup.cs). */
+        const val UNITY_PACKAGE = "com.skigatehud.xreal"
+        /** Must match GeoViewerApp.ExtraCourseGpx / ExtraEyeHeight in the Unity project. */
+        const val EXTRA_COURSE_GPX = "com.skigatehud.extra.COURSE_GPX"
+        const val EXTRA_EYE_HEIGHT = "com.skigatehud.extra.EYE_HEIGHT_M"
     }
 }

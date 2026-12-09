@@ -35,6 +35,27 @@ namespace SkiGates.Tests
             Assert.AreEqual(GateSource.Planned, c.Gates[1].Source); // no source: an older file
         }
 
+        [Test] public void ReadsElevationAndStartFinish()
+        {
+            var xml = Gpx.Replace("<sgh:kind>course</sgh:kind>",
+                    "<sgh:kind>course</sgh:kind><sgh:start lat=\"47.1302000\" lon=\"10.2650000\" ele=\"1210.5\"/><sgh:finish lat=\"47.1294000\" lon=\"10.2650000\"/>")
+                .Replace("<name>G1</name>", "<ele>1208.0</ele><name>G1</name>");
+            var c = GeoCourse.ParseGpx(xml);
+            Assert.AreEqual(1208.0, c.Gates[0].Point.Alt, 1e-9);
+            Assert.IsTrue(c.Gates[0].Point.HasAlt);
+            Assert.IsFalse(c.Gates[1].Point.HasAlt); // no <ele>: unknown, not zero
+            Assert.IsTrue(c.Start.HasValue);
+            Assert.AreEqual(1210.5, c.Start.Value.Alt, 1e-9);
+            Assert.IsTrue(c.Finish.HasValue);
+            Assert.IsFalse(c.Finish.Value.HasAlt);
+            Assert.IsFalse(GeoCourse.ParseGpx(Gpx).Start.HasValue);
+            var proj = new LocalProjection(c.Gates[0].Point);
+            Assert.AreEqual(1208.0, c.EstimateGroundAlt(proj, 0, 0), 0.01); // at gate 1
+            proj.ToLocal(c.Start.Value, out var se, out var sn);
+            Assert.AreEqual(1210.5, c.EstimateGroundAlt(proj, se, sn), 0.01);
+            Assert.IsTrue(double.IsNaN(GeoCourse.ParseGpx(Gpx).EstimateGroundAlt(proj, 0, 0)));
+        }
+
         [Test] public void ProjectionMatchesHaversine()
         {
             var a = new GeoPoint(47.13, 10.265);

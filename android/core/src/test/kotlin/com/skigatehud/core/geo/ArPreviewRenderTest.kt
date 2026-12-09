@@ -4,6 +4,9 @@ import com.skigatehud.core.Mat4
 import com.skigatehud.core.SceneFrame
 import com.skigatehud.core.SceneStyle
 import org.junit.Assert.assertTrue
+import com.skigatehud.core.ArCalibration
+import com.skigatehud.core.CalibrationScene
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.awt.Color
 import java.awt.Polygon
@@ -22,10 +25,11 @@ class ArPreviewRenderTest {
     private val proj = BuckHillTest.proj
     private val ground = BuckHillTest.ground
 
-    private fun render(frame: SceneFrame, w: Int, h: Int, x0: Int = 0, img: BufferedImage = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB), eyeW: Int = w): BufferedImage {
-        val c = frame.camera
-        val vp = Mat4.multiply(Mat4.perspective(frame.fovYDeg, eyeW.toFloat() / h, SceneStyle.NEAR, frame.far),
-            Mat4.lookAt(c.eyeX, c.eyeY, c.eyeZ, c.targetX, c.targetY, c.targetZ, c.upX, c.upY, c.upZ))
+    private fun render(frame: SceneFrame, w: Int, h: Int, x0: Int = 0, img: BufferedImage = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB), eyeW: Int = w,
+                       c: com.skigatehud.core.CameraPose = frame.camera, eye: Int = 0): BufferedImage {
+        // Same matrices as the GL renderer (GateRenderer uses FrameProjection too).
+        val vp = Mat4.multiply(com.skigatehud.core.FrameProjection.projection(frame, eyeW.toFloat() / h, eye),
+            com.skigatehud.core.FrameProjection.view(frame, c))
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g.clip = java.awt.Rectangle(x0, 0, eyeW, h)
@@ -78,14 +82,73 @@ class ArPreviewRenderTest {
 
         // Side-by-side variant: the same scene for each eye, 63 mm apart.
         val sbs = ArPreview.build(course, proj, ground, vp.pos, 1.7, vp.headingDeg, -10.0, fovY, 16f / 9f, 0.063f).frame
-        val c = sbs.camera
-        var rx = c.targetZ - c.eyeZ; var rz = -(c.targetX - c.eyeX)
-        val len = kotlin.math.sqrt(rx * rx + rz * rz); rx = -rx / len; rz = -rz / len
         val both = BufferedImage(1920, 540, BufferedImage.TYPE_INT_RGB)
-        for ((k, side) in floatArrayOf(-0.5f, 0.5f).withIndex()) {
-            val d = 0.063f * side
-            render(sbs.copy(camera = c.copy(eyeX = c.eyeX + rx * d, eyeZ = c.eyeZ + rz * d, targetX = c.targetX + rx * d, targetZ = c.targetZ + rz * d)), 960, 540, k * 960, both, 960)
-        }
+        for ((k, e) in com.skigatehud.core.FrameProjection.eyes(sbs).withIndex()) render(sbs, 960, 540, k * 960, both, 960, e.second, e.first)
         ImageIO.write(both, "png", File(out, "ar_preview_start_sbs.png"))
+    }
+
+    /** Centre (x, y) of the pixels matching [pick] in columns [x0] until [x1], or null. */
+    private fun centroid(img: BufferedImage, x0: Int = 0, x1: Int = img.width, pick: (Int, Int, Int) -> Boolean): Pair<Double, Double>? {
+        var n = 0; var sx = 0.0; var sy = 0.0
+        for (y in 0 until img.height) for (x in x0 until x1) {
+            val p = img.getRGB(x, y)
+            if (pick(p shr 16 and 255, p shr 8 and 255, p and 255)) { n++; sx += x; sy += y }
+        }
+        return if (n == 0) null else sx / n to sy / n
+    }
+
+    private val isRed = { r: Int, g: Int, b: Int -> r > 120 && g < 60 && b < 60 }
+    private val isWhite = { r: Int, g: Int, b: Int -> r > 120 && g > 120 && b > 120 }
+    private val isYellow = { r: Int, g: Int, b: Int -> r > 150 && g > 120 && b < 60 }
+
+    @Test fun calibrationPatternAndItsAdjustmentsMoveThePixels() {
+        val fov = 23.5f
+        val base = render(CalibrationScene.build(ArCalibration.DEFAULT, fov), 960, 540)
+        ImageIO.write(base, "png", File(File("build/ar-preview").apply { mkdirs() }, "calibration_pattern.png"))
+        // Uncalibrated: the cross sits in the centre and the horizon on the middle row.
+        val cross = centroid(base, pick = isYellow)!!
+        assertEquals(480.0, cross.first, 3.0); assertEquals(270.0, cross.second, 3.0)
+        val horizonL = centroid(base, 0, 300, isWhite)!!; val horizonR = centroid(base, 660, 960, isWhite)!!
+        assertEquals(270.0, horizonL.second, 3.0); assertEquals(270.0, horizonR.second, 3.0)
+        var black = 0
+        for (y in 0 until 540) for (x in 0 until 960) if (base.getRGB(x, y) and 0xFFFFFF == 0) black++
+        assertTrue("mostly black (transparent)", black > 960 * 540 * 0.95)
+
+        // Centre shift: +0.2 NDC = 10 % of the width to the right, +0.1 = 5 % of the height up.
+        val shifted = render(CalibrationScene.build(ArCalibration(centerX = 0.2f, centerY = 0.1f), fov), 960, 540)
+        val c2 = centroid(shifted, pick = isYellow)!!
+        assertEquals(480.0 + 96, c2.first, 3.0); assertEquals(270.0 - 27, c2.second, 3.0)
+
+        // Horizon roll +4°: the image turns clockwise, so the right end of the horizon is lower.
+        val rolled = render(CalibrationScene.build(ArCalibration(rollDeg = 4f), fov), 960, 540)
+        val l = centroid(rolled, 0, 300, isWhite)!!; val r = centroid(rolled, 660, 960, isWhite)!!
+        val px = 540 / (2 * kotlin.math.tan(Math.toRadians(fov / 2.0)))  // pixels per unit tan
+        val expected = kotlin.math.tan(Math.toRadians(4.0)) * (r.first - l.first)
+        assertEquals(expected, r.second - l.second, 3.0)
+        assertTrue(px > 0)
+
+        // Size ×1.5: the gate is 1.5× as wide on screen.
+        fun gateWidth(img: BufferedImage): Int {
+            var minX = Int.MAX_VALUE; var maxX = -1
+            for (y in 0 until img.height) for (x in 0 until img.width) { val p = img.getRGB(x, y); if (isRed(p shr 16 and 255, p shr 8 and 255, p and 255)) { minX = minOf(minX, x); maxX = maxOf(maxX, x) } }
+            return maxX - minX
+        }
+        val w1 = gateWidth(base); val w15 = gateWidth(render(CalibrationScene.build(ArCalibration(sizeScale = 1.5f), fov), 960, 540))
+        assertEquals(1.5, w15.toDouble() / w1, 0.06)
+        // Distance +10 m: the 10 m gate now stands 20 m away, half as wide.
+        val wFar = gateWidth(render(CalibrationScene.build(ArCalibration(distanceOffsetM = 10f), fov), 960, 540))
+        assertEquals(0.5, wFar.toDouble() / w1, 0.05)
+
+        // Side by side with eye offset: the left cross moves left, the right one moves right.
+        val cal = ArCalibration(eyeShift = 0.05f)
+        val frame = CalibrationScene.build(cal, fov, 0.063f)
+        val sbs = BufferedImage(1920, 540, BufferedImage.TYPE_INT_RGB)
+        for ((k, e) in com.skigatehud.core.FrameProjection.eyes(frame).withIndex()) render(frame, 960, 540, k * 960, sbs, 960, e.second, e.first)
+        ImageIO.write(sbs, "png", File("build/ar-preview/calibration_pattern_sbs.png"))
+        val lc = centroid(sbs, 0, 960, isYellow)!!; val rc = centroid(sbs, 960, 1920, isYellow)!!
+        // −0.05 NDC = −24 px, plus parallax: each eye is 31.5 mm off-centre and the cross 6 m away.
+        val parallax = (0.0315 / CalibrationScene.CROSS_M) / (kotlin.math.tan(Math.toRadians(fov / 2.0)) * 960 / 540) * 480
+        assertEquals(480.0 - 24 + parallax, lc.first, 2.0)
+        assertEquals(960 + 480.0 + 24 - parallax, rc.first, 2.0)
     }
 }

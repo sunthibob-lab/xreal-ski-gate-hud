@@ -20,7 +20,7 @@ Evidence levels used below:
 |---|---|---|
 | `android/core` | Pure Kotlin: `Course`, `RunSession` (simulated run with steering), `SimulatedMotionSource`, `SceneBuilder` (boxes and camera), `Mat4`, `HudFormat` | **Kept unchanged in behaviour.** Extended with geo, GPS tracking, recording, statistics, geo-course and replay modules |
 | `android/app` | `MainActivity` (indoor simulation, steering, HUD, glasses via `Presentation`), `GateRenderer` (GLES 3.0 box renderer), `CourseGLView`, `HudBinder` | **Simulation kept as a mode.** Renderer generalised (rotated boxes, free camera, per-frame fog) so it can also draw geo courses |
-| `unity/XrealSkiGates` | Unity + XREAL SDK 3.1.0 project: simulated course, 3DoF head tracking, Beam Pro virtual controller | Kept. A geo-course viewer is added, with 3DoF head tracking (the only head tracking the Air 2 supports) |
+| `unity/XrealSkiGates` | Unity + XREAL SDK 3.1.0 project: simulated course, 3DoF head tracking, Beam Pro virtual controller | Kept. A geo-course viewer is added, written for 3DoF head tracking (the only head tracking the Air 2 supports; compile-checked, never run on the glasses, see AR_HARDWARE.md) |
 | `unity/ci` | .NET projects that compile-check the Unity C# and run the core tests | Extended to cover the new C# files |
 
 ---

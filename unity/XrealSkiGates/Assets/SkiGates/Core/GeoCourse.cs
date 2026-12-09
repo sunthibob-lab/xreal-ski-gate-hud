@@ -10,12 +10,16 @@ namespace SkiGates.Core
     public readonly struct GeoPoint
     {
         public readonly double Lat, Lon;
-        public GeoPoint(double lat, double lon)
+        /// <summary>Altitude in metres (GPX &lt;ele&gt;; the Android app writes lidar ground elevation), or NaN if unknown.</summary>
+        public readonly double Alt;
+        public GeoPoint(double lat, double lon) : this(lat, lon, double.NaN) { }
+        public GeoPoint(double lat, double lon, double alt)
         {
             if (lat < -90 || lat > 90) throw new ArgumentOutOfRangeException(nameof(lat));
             if (lon < -180 || lon > 180) throw new ArgumentOutOfRangeException(nameof(lon));
-            Lat = lat; Lon = lon;
+            Lat = lat; Lon = lon; Alt = alt;
         }
+        public bool HasAlt => !double.IsNaN(Alt);
     }
 
     public static class Geo
@@ -86,10 +90,12 @@ namespace SkiGates.Core
     {
         public readonly string Name;
         public readonly IReadOnlyList<GeoGate> Gates;
+        /// <summary>Start and finish points from the Android export (metadata extensions), or null.</summary>
+        public readonly GeoPoint? Start, Finish;
 
-        public GeoCourse(string name, IReadOnlyList<GeoGate> gates)
+        public GeoCourse(string name, IReadOnlyList<GeoGate> gates, GeoPoint? start = null, GeoPoint? finish = null)
         {
-            Name = name;
+            Name = name; Start = start; Finish = finish;
             var list = new List<GeoGate>(gates.Count);
             for (int i = 0; i < gates.Count; i++)
                 list.Add(new GeoGate(gates[i].Point, i % 2 == 0 ? GateColor.Red : GateColor.Blue, gates[i].WidthM, gates[i].Source, gates[i].UncertaintyM));
@@ -106,6 +112,29 @@ namespace SkiGates.Core
             return Geo.BearingDeg(Gates[a].Point, Gates[a + 2].Point);
         }
 
+        /// <summary>
+        /// ESTIMATED ground altitude at a local point (east, north), by inverse-distance
+        /// weighting of the gate / start / finish altitudes in the file (lidar ground
+        /// heights written by the Android app). NaN when the file carries no altitudes.
+        /// This is an interpolation between course points, not a terrain model.
+        /// </summary>
+        public double EstimateGroundAlt(LocalProjection proj, double east, double north)
+        {
+            double wSum = 0, aSum = 0;
+            void Add(GeoPoint p)
+            {
+                if (!p.HasAlt) return;
+                proj.ToLocal(p, out double e, out double n);
+                double d2 = (e - east) * (e - east) + (n - north) * (n - north);
+                if (d2 < 0.01) d2 = 0.01;
+                double w = 1.0 / d2; wSum += w; aSum += w * p.Alt;
+            }
+            foreach (var g in Gates) Add(g.Point);
+            if (Start.HasValue) Add(Start.Value);
+            if (Finish.HasValue) Add(Finish.Value);
+            return wSum > 0 ? aSum / wSum : double.NaN;
+        }
+
         /// <summary>Parse GPX 1.1 waypoints. DTDs are refused (untrusted files).</summary>
         public static GeoCourse ParseGpx(string xml, string fallbackName = "Course")
         {
@@ -116,6 +145,7 @@ namespace SkiGates.Core
             if (root == null || root.LocalName != "gpx") throw new FormatException("Not a GPX file");
 
             string name = fallbackName;
+            GeoPoint? start = null, finish = null;
             var gates = new List<GeoGate>();
             foreach (XmlNode node in root.ChildNodes)
             {
@@ -123,11 +153,17 @@ namespace SkiGates.Core
                 {
                     var n = Child(node, "name");
                     if (!string.IsNullOrWhiteSpace(n?.InnerText)) name = n.InnerText.Trim();
+                    var mx = Child(node, "extensions");
+                    start = PointAttr(Child(mx, "start"));
+                    finish = PointAttr(Child(mx, "finish"));
                 }
                 else if (node.LocalName == "wpt" && node.Attributes != null)
                 {
                     double lat = double.Parse(node.Attributes["lat"].Value, CultureInfo.InvariantCulture);
                     double lon = double.Parse(node.Attributes["lon"].Value, CultureInfo.InvariantCulture);
+                    double alt = double.NaN;
+                    var ele = Child(node, "ele");
+                    if (ele != null && !double.TryParse(ele.InnerText, NumberStyles.Float, CultureInfo.InvariantCulture, out alt)) alt = double.NaN;
                     double width = 4.0;
                     var w = Child(Child(node, "extensions"), "width");
                     if (w != null) double.TryParse(w.InnerText, NumberStyles.Float, CultureInfo.InvariantCulture, out width);
@@ -148,11 +184,21 @@ namespace SkiGates.Core
                             unc = Math.Max(acc, 2 * spread);
                         else source = GateSource.MapEstimate; // no survey record: accuracy unknown
                     }
-                    gates.Add(new GeoGate(new GeoPoint(lat, lon), GateColor.Red, width, source, unc));
+                    gates.Add(new GeoGate(new GeoPoint(lat, lon, alt), GateColor.Red, width, source, unc));
                 }
             }
             if (gates.Count == 0) throw new FormatException("No gate waypoints in GPX file");
-            return new GeoCourse(name, gates);
+            return new GeoCourse(name, gates, start, finish);
+        }
+
+        static GeoPoint? PointAttr(XmlNode e)
+        {
+            if (e?.Attributes?["lat"] == null || e.Attributes["lon"] == null) return null;
+            if (!double.TryParse(e.Attributes["lat"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lat) ||
+                !double.TryParse(e.Attributes["lon"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lon)) return null;
+            double alt = double.NaN;
+            if (e.Attributes["ele"] != null && !double.TryParse(e.Attributes["ele"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out alt)) alt = double.NaN;
+            return new GeoPoint(lat, lon, alt);
         }
 
         static XmlNode Child(XmlNode parent, string localName)

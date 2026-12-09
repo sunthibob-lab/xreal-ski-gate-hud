@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 5.3 (real ski hill AR course generator · real gate mapping · Buck Hill 3D on real lidar)
+# XREAL Ski HUD — Version 5.4 (AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,51 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 5.4: AR hardware validation and improvement
+
+APKs: `dist/SkiGateHud-v5.4.0-release.apk` (and `-debug`). Full details: [docs/AR_HARDWARE.md](docs/AR_HARDWARE.md).
+
+> **Not tested on the hardware.** Nothing in this version has been run on a Beam Pro or Air 2.
+> No device was available, and the emulator could not start on the build machine (no KVM).
+> Tested here means: 164 Android unit/Robolectric tests, software renders of the exact frames
+> sent to the glasses, and the Unity C# compiled plus 21 tests under `dotnet test`. Use the new
+> tools below to check the glasses yourself, standing still.
+
+* **AR calibration** (AR Preview → Calibrate, or Settings): a stationary pattern on black with a
+  horizon line, centre cross, one red gate at 5, 10 or 20 m, and ground bars every 5 m. You can
+  adjust the centre, the left/right eye offset (SBS), horizon roll, gate size and gate distance,
+  then save, undo or reset. The AR Preview applies the saved values. They are chosen by eye; it
+  adds no tracking.
+* **AR diagnostics** (AR Preview → Diagnostics, or Settings) shows, each with its source:
+  * displays as Android reports them, plus USB devices;
+  * rendering mode, GL renderer and measured fps;
+  * tracking capabilities, stated as limits (no glasses IMU on Android, no world lock, no anchors);
+  * GPS accuracy and compass accuracy as reported;
+  * the current AR viewpoint.
+
+  A **see-through checklist** records your own answers (real world visible, black transparent,
+  red and blue visible, no opaque box, both eyes, SBS fusing), labelled "reported by you".
+* **3D course inspection** (AR Preview → Inspect the course in 3D): Overview, Side, From start,
+  From finish and gate-by-gate views on the lidar terrain. Gate numbers, colours, elevations,
+  spacing and drop are shown, and gates outside mapped runs are flagged with an amber ring.
+* **Better AR positioning:**
+  * the pitch is aimed at the visible gates;
+  * gates whose base is hidden behind a rise are reported;
+  * apparent gate width includes foreshortening;
+  * the calibration's distance offset and size are applied.
+
+  The view is still **HEAD-RELATIVE · NOT WORLD-LOCKED**.
+* **Unity viewer**, corrected claim: it is *written to use* the Air 2's 3DoF head rotation
+  through the XREAL XR plugin, but it has never been built or run on the glasses. v5.4 improves
+  it:
+  * gates stand at their lidar elevations;
+  * it uses GS gate panels and reads the course start and finish;
+  * it can be started from AR Preview → **Open in Unity viewer (3DoF)**, which passes the course.
+
+  If it isn't installed, the app says so.
+
+![calibration pattern, side by side](docs/img/ar_calibration_pattern_sbs_render.png)
 
 ## Version 5.3: real ski hill AR course generator
 
@@ -495,8 +540,9 @@ Each dashboard line shows `rec=… time=… dist=… speed=… src=DOPPLER|POSIT
    **PAUSE** while you ride a lift: paused time and the lift ride are excluded.
 9. While moving, open **3D VIEW**: it is replaced by "Course view hidden while moving".
 
-**Glasses (Unity build, 3DoF head tracking):** export the course GPX and copy it to the Unity
-app's data folder as `course.gpx`. Open the **Geo Course Viewer** scene (menu
+**Glasses (Unity build, 3DoF head tracking; written for it but never run on the glasses, see
+docs/AR_HARDWARE.md):** use AR Preview → *Open in Unity viewer (3DoF)* (v5.4), or export the course
+GPX and copy it to the Unity app's data folder as `course.gpx`. Open the **Geo Course Viewer** scene (menu
 *Ski Gates → 2b*), hold the Beam Pro pointing where you look and tap to align north. Head
 rotation from the Air 2 then looks around the course (§3).
 
@@ -858,7 +904,9 @@ part of the Air 2's field of view.
 ### 3.5 V2: Geo Course Viewer (glasses, 3DoF)
 
 The Unity build is the only way to use the **Air 2's own head tracking**, which is 3DoF
-(rotation only). The V2 scene shows a GPS course around you in the glasses.
+(rotation only). The V2 scene shows a GPS course around you in the glasses. *(v5.4 note: this
+scene has been compile-checked only. It has never been built or run on the glasses, so its head
+tracking is unverified.)*
 
 1. Menu **Ski Gates → 2b. Create Geo Course Viewer Scene (V2)**. It becomes the first scene in
    Build Settings.

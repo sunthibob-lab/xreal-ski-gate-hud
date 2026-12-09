@@ -40,6 +40,8 @@ data class SceneFrame(
      * for glasses switched to a side-by-side 3D mode. 0 = one image.
      */
     val stereoIpdM: Float = 0f,
+    /** User calibration for see-through glasses (image shift, eye offset, horizon roll), or null. See [FrameProjection]. */
+    val calibration: ArCalibration? = null,
 )
 
 /** Visual tuning shared by all renderers. */

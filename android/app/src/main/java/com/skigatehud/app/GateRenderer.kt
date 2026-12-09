@@ -66,7 +66,14 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         tOffset = GLES30.glGetUniformLocation(terrainProgram, "uElevOffset")
         tContour = GLES30.glGetUniformLocation(terrainProgram, "uContour")
         terrainMesh = null; terrainVao = 0 // a new GL context: buffers are gone
+        // As reported by the GL driver (shown on the AR diagnostics page).
+        glRenderer = runCatching { GLES30.glGetString(GLES30.GL_RENDERER) }.getOrNull()
+        glVersion = runCatching { GLES30.glGetString(GLES30.GL_VERSION) }.getOrNull()
     }
+
+    /** Frames drawn by this renderer (read from the UI thread for the diagnostics fps). */
+    @Volatile var frameCount = 0L; private set
+    val surfaceSize get() = surfaceW to surfaceH
 
     private var surfaceW = 1
     private var surfaceH = 1
@@ -82,24 +89,20 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val animTime = (SystemClock.elapsedRealtime() - startMs) / 1000.0
         val frame = frameSource(animTime)
-        if (frame.stereoIpdM <= 0f) { drawView(frame, frame.camera, aspect); return }
+        frameCount++
+        val eyes = com.skigatehud.core.FrameProjection.eyes(frame)
+        if (eyes.size == 1) { drawView(frame, frame.camera, aspect, 0); return }
         // Side by side: each eye gets half the width, the camera shifted half the eye distance sideways.
-        val c = frame.camera
-        var rx = c.targetZ - c.eyeZ; var rz = -(c.targetX - c.eyeX) // right = forward × up (up = +Y)
-        val len = kotlin.math.sqrt(rx * rx + rz * rz).takeIf { it > 1e-6f } ?: 1f
-        rx = -rx / len; rz = -rz / len
         val half = surfaceW / 2
-        for ((k, side) in floatArrayOf(-0.5f, 0.5f).withIndex()) {
+        for ((k, e) in eyes.withIndex()) {
             GLES30.glViewport(k * half, 0, half, surfaceH)
-            val dx = rx * side * frame.stereoIpdM; val dz = rz * side * frame.stereoIpdM
-            drawView(frame, c.copy(eyeX = c.eyeX + dx, eyeZ = c.eyeZ + dz, targetX = c.targetX + dx, targetZ = c.targetZ + dz),
-                if (surfaceH > 0) half.toFloat() / surfaceH else 1f)
+            drawView(frame, e.second, if (surfaceH > 0) half.toFloat() / surfaceH else 1f, e.first)
         }
     }
 
-    private fun drawView(frame: SceneFrame, c: com.skigatehud.core.CameraPose, aspect: Float) {
-        Mat4.perspective(frame.fovYDeg, aspect, SceneStyle.NEAR, frame.far, proj)
-        Mat4.lookAt(c.eyeX, c.eyeY, c.eyeZ, c.targetX, c.targetY, c.targetZ, c.upX, c.upY, c.upZ, view)
+    private fun drawView(frame: SceneFrame, c: com.skigatehud.core.CameraPose, aspect: Float, eye: Int) {
+        com.skigatehud.core.FrameProjection.projection(frame, aspect, eye, proj)
+        com.skigatehud.core.FrameProjection.view(frame, c, view)
         Mat4.multiply(proj, view, viewProj)
 
         frame.terrain?.let { drawTerrain(it, frame) }
@@ -187,6 +190,10 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
     }
 
     companion object {
+        /** GL_RENDERER / GL_VERSION of the last GL context created by any GateRenderer, or null if none yet. */
+        @Volatile var glRenderer: String? = null; private set
+        @Volatile var glVersion: String? = null; private set
+
         private const val TAG = "GateRenderer"
 
         private const val VERTEX_SHADER = """#version 300 es
