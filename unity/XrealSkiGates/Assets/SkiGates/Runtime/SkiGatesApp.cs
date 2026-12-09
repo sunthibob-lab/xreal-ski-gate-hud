@@ -50,7 +50,7 @@ namespace SkiGates
         {
             // Black is transparent on the optical see-through display.
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Color.black;
+            cam.backgroundColor = new Color(0, 0, 0, 0); // black, alpha 0 (as SeeThroughTestApp)
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 200f;
         }

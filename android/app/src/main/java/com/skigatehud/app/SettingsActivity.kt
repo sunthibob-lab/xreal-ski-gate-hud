@@ -61,7 +61,8 @@ class SettingsActivity : SectionActivity() {
                 Style.caption(ctx, "Eye height above the snow"), eyeRow,
                 Style.text(ctx, "Calibration: " + com.skigatehud.app.AppPrefs.calibration.describe(), 13f, Style.DIM),
                 tool("AR calibration (stationary)", R.id.btnSettingsCalibrate) { go(Section.AR_CALIBRATE) },
-                tool("AR diagnostics", R.id.btnSettingsDiagnostics) { go(Section.AR_DIAGNOSTICS) }), lp(12))
+                tool("AR diagnostics", R.id.btnSettingsDiagnostics) { go(Section.AR_DIAGNOSTICS) },
+                tool("Glasses transparency test", R.id.btnSettingsTransparency) { startActivity(Intent(ctx, com.skigatehud.app.glasses.TransparencyTestActivity::class.java)) }), lp(12))
         }
         val right = Style.vbox(this).apply {
             addView(section("Other screens",

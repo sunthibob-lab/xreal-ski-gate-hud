@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 5.4 (AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
+# XREAL Ski HUD — Version 5.4.1 (AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,21 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 5.4.1: OPEN BUG — background not transparent on the Air 2 (not fixed yet)
+
+On a real Air 2 + Beam Pro, the AR Preview showed a black background instead of the room. This
+is **not fixed and not verified on hardware.** See
+[docs/AR_HARDWARE.md](docs/AR_HARDWARE.md#open-bug-v540-reported-on-a-real-air-2--beam-pro-background-not-transparent).
+* **Confirmed cause, removed:** in mirror mode, the AR Preview sent its grey side panel and rail
+  to the glasses. It now starts full screen, with only the gates on black.
+* **New: glasses transparency test.** Two 3D poles, three rendering methods (GL opaque black,
+  plain view black, GL alpha 0). It reads back each rendered frame to show it is pure black,
+  and records your answers. The AR Preview switches method only after you confirm on the glasses
+  that the room is visible.
+* **Unity scenes** now clear to black with alpha 0 (unbuilt, untested).
+* An additive display cannot block light. If the room is fully invisible, check for the
+  light shield, the dimming setting and the room lighting first.
 
 ## Version 5.4: AR hardware validation and improvement
 

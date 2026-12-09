@@ -69,7 +69,7 @@ namespace SkiGates.EditorTools
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Color.black;
+            cam.backgroundColor = new Color(0, 0, 0, 0); // black, alpha 0 (as SeeThroughTestApp)
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 200f;
             camGo.AddComponent<HeadPoseDriver>();

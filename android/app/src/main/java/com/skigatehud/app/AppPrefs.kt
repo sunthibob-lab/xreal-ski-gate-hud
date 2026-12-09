@@ -13,6 +13,8 @@ object AppPrefs {
     private const val CALIBRATION = "ar_calibration"
     private const val CAL_TIME = "ar_calibration_time"
     private const val SEE_THROUGH = "ar_see_through_report"
+    private const val TRANSPARENCY = "ar_transparency_test"
+    private const val METHOD = "ar_glasses_method"
 
     /** AR preview: draw two side-by-side eye images (for glasses set to 3D/SBS mode). Unverified on hardware. */
     @Volatile var sideBySide = false; private set
@@ -22,6 +24,11 @@ object AppPrefs {
     @Volatile var calibration = com.skigatehud.core.ArCalibration.DEFAULT; private set
     /** When the calibration was last saved (ms since epoch), or 0. */
     @Volatile var calibrationTimeMs = 0L; private set
+    /**
+     * How the AR Preview renders for the glasses. GL_BLACK (the original method) unless the user
+     * chose another one in the transparency test after seeing the room through the glasses with it.
+     */
+    @Volatile var glassesMethod = com.skigatehud.core.TransparencyTest.Method.GL_BLACK; private set
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -32,6 +39,20 @@ object AppPrefs {
         eyeHeightM = p.getFloat(EYE_HEIGHT, 1.7f).toDouble()
         calibration = com.skigatehud.core.ArCalibration.decode(p.getString(CALIBRATION, null))
         calibrationTimeMs = p.getLong(CAL_TIME, 0L)
+        glassesMethod = com.skigatehud.core.TransparencyTest.Method.values().firstOrNull { it.name == p.getString(METHOD, null) }
+            ?: com.skigatehud.core.TransparencyTest.Method.GL_BLACK
+    }
+
+    fun setGlassesMethod(ctx: Context, m: com.skigatehud.core.TransparencyTest.Method) { prefs(ctx).edit().putString(METHOD, m.name).apply(); glassesMethod = m }
+
+    /** Transparency test results: "<METHOD>.room" / ".poles" = yes|no|unsure (the user's answers), ".pixels" = read-back summary, ".time", ".display". */
+    fun transparencyResults(ctx: Context): Map<String, String> = readMap(ctx, TRANSPARENCY)
+    fun setTransparencyResults(ctx: Context, r: Map<String, String>) = writeMap(ctx, TRANSPARENCY, r)
+
+    private fun readMap(ctx: Context, key: String): Map<String, String> =
+        prefs(ctx).getString(key, null)?.split('\n')?.mapNotNull { l -> l.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }?.toMap() ?: emptyMap()
+    private fun writeMap(ctx: Context, key: String, r: Map<String, String>) {
+        prefs(ctx).edit().putString(key, r.entries.joinToString("\n") { "${it.key}=${it.value.replace('\n', ' ')}" }).apply()
     }
 
     fun setLidar(ctx: Context, l: BuckHill.Lidar) { prefs(ctx).edit().putString(LIDAR, l.name).apply(); TerrainRepository.buckHillLidar = l }

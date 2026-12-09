@@ -1,4 +1,79 @@
-# AR hardware validation (v5.4): what works, what is unverified, how to check it
+# AR hardware validation
+
+## OPEN BUG (v5.4.0, reported on a real Air 2 + Beam Pro): background not transparent
+
+**Status: NOT FIXED. Not verified on hardware.** v5.4.1 adds a minimal test and changes that
+remove one confirmed cause. The issue stays open until you see the room through the glasses.
+
+**Report.** With the AR Preview open, the real surroundings were not visible through the Air 2.
+A black background was seen instead.
+
+**How the app sends frames to the glasses (v5.4.0).** Android shows the glasses in one of two
+ways:
+* as a separate *presentation display*, where the app draws its own window on it;
+* as a mirror of the Beam Pro screen, which can be a 2D app window placed in the Beam Pro's
+  spatial (NebulaOS) view.
+
+The AR Preview draws with OpenGL ES 3 into a `GLSurfaceView`, an opaque RGB surface cleared to
+(0,0,0,1). XREAL documents black as see-through on its displays: black pixels add no light.
+
+**What was found in the code.**
+1. **Confirmed defect: non-black UI was sent to the glasses.** With no separate display (mirror
+   mode), the AR Preview opened with its navigation rail (#090B0D) and side panel (#161B21,
+   with white text) on screen. Those pixels are not black, so on the glasses they glow as a
+   grey rectangle over about 40 % of the picture. Only the 3D area was black.
+   * Fixed in v5.4.1: in mirror mode, the AR Preview starts full screen, so only the 3D view is
+     shown. The status line fades after 3 s; tap to show the controls.
+2. **What a display cannot do.** The Air 2 combines the real view with the image additively.
+   Displayed pixels cannot block real light. If the room is completely invisible, light is being
+   blocked physically. Check these before anything else:
+   * the snap-on **light shield** is attached;
+   * a **dimming** setting is turned up (Air 2 Pro / models with electrochromic dimming);
+   * the room is very dark.
+3. **Not known without the hardware.**
+   * Whether the Beam Pro's spatial view composites the app window or the GL `SurfaceView`
+     layer onto something non-black.
+   * Whether the micro-OLED shows a visible black level.
+
+   The minimal test below separates these cases.
+4. **Unity / XREAL SDK.** In the Unity viewer, the XREAL XR plugin renders stereo directly,
+   with the camera cleared to black. v5.4.1 makes every Unity scene clear to (0,0,0,0) (black,
+   alpha 0), as the existing Unity see-through test scene already did. That is the standard XR
+   setting for a transparent background. It is still unbuilt and untested on hardware.
+
+**Minimal transparency test** (AR Preview, Diagnostics or Settings → *Glasses transparency
+test*). It shows one red and one blue 3D pole, 3 m ahead and 1 m apart, and nothing else. There
+are three rendering methods:
+
+| Method | What it changes |
+|---|---|
+| OpenGL, opaque black | Exactly the AR Preview's original method (GLES 3, cleared to (0,0,0,1)) |
+| Plain Android view, black | No OpenGL and no SurfaceView: a normal view painted #000000 |
+| OpenGL, transparent (alpha 0) | RGBA surface on top, cleared to (0,0,0,0), transparent window |
+
+For each method:
+* the app **reads back the frame it rendered** and reports the share of pure-black pixels and
+  any dim non-black ("background clean" or "BACKGROUND NOT BLACK");
+* you answer two questions: is the room visible around the poles, and are both poles visible.
+
+A method can be selected for the AR Preview **only after you answered Yes to both**. Until
+then, the AR Preview keeps the original method. The results appear on the Diagnostics page.
+
+![transparency test frame](img/transparency_test_render.png)
+
+*(Software render of the test frame. It shows what the app sends, not what the glasses show.)*
+
+**How to read the results:**
+* Frame clean, but no room visible with any method → light is blocked physically (shield,
+  dimming, lighting) or the display path adds a background. That is outside this app's frames.
+  Try the Unity viewer, which renders through the XREAL SDK.
+* Room visible with one method only → use that method (the button appears after your Yes
+  answers).
+* Frame reported **not** clean → the app's frame is wrong. Send me the Diagnostics report.
+
+---
+
+## v5.4: what works, what is unverified, how to check it
 
 **Status, stated plainly.** None of v5.4 has been run on a Beam Pro or on XREAL Air 2 glasses.
 No physical device was available to the development environment. The Android emulator could

@@ -75,7 +75,8 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     var locked = false; private set
     @Volatile private var frame: SceneFrame = SceneFrame(CameraPose(0f, 2f, 0f, 0f, 2f, -10f), emptyList())
 
-    private lateinit var glView: CourseGLView
+    /** The 3D view on this screen: a GL view or a Canvas view, depending on [method]. */
+    private lateinit var glView: View
     private lateinit var hudPhone: TextView
     private lateinit var courseText: TextView
     private lateinit var vpText: TextView
@@ -86,7 +87,10 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var compassChip: TextView
     private lateinit var panel: View
     private var presentation: Presentation? = null
-    private var glassesGl: CourseGLView? = null
+    private var glassesGl: View? = null
+    /** Rendering method (chosen in the transparency test after a confirmed check on the glasses; GL black by default). */
+    lateinit var method: com.skigatehud.core.TransparencyTest.Method; private set
+    private val hideHud = Runnable { if (fullScreen) hudPhone.visibility = View.INVISIBLE }
     private var glassesHud: TextView? = null
     private var orientation: OrientationTracker? = null
     var fullScreen = false; private set
@@ -155,7 +159,18 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         refresh(); requestRender()
     }
 
-    private fun requestRender() { if (::glView.isInitialized) glView.requestRender(); glassesGl?.requestRender() }
+    private fun View.render() { if (this is CourseGLView) requestRender() else invalidate() }
+    private fun View.frames(): Long = (this as? CourseGLView)?.renderer?.frameCount ?: (this as? CanvasSceneView)?.framesDrawn ?: 0L
+    private val transparentMethod get() = method == com.skigatehud.core.TransparencyTest.Method.GL_ALPHA
+
+    /** A view drawing [frame] with the chosen [method]. Nothing but the gates; the background is cleared, not painted. */
+    private fun makeSceneView(ctx: android.content.Context): View = when (method) {
+        com.skigatehud.core.TransparencyTest.Method.GL_BLACK -> CourseGLView(ctx).apply { attachOnDemand { frame } }
+        com.skigatehud.core.TransparencyTest.Method.GL_ALPHA -> CourseGLView(ctx).apply { makeTranslucent(); attachOnDemand { frame } }
+        com.skigatehud.core.TransparencyTest.Method.CANVAS_BLACK -> CanvasSceneView(ctx) { frame }
+    }
+
+    private fun requestRender() { if (::glView.isInitialized) glView.render(); glassesGl?.render() }
 
     override fun doFrame(frameTimeNanos: Long) {
         val q = LocationHub.quality()
@@ -171,10 +186,11 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         val ctx = this
-        glView = CourseGLView(this).apply { attachOnDemand { frame } }
+        method = AppPrefs.glassesMethod
+        glView = makeSceneView(this)
         hudPhone = Style.text(this, "", 12f, Color.argb(220, 230, 235, 240), Style.MEDIUM).apply { id = R.id.arModeText; setPadding(Style.dp(ctx, 10), Style.dp(ctx, 8), Style.dp(ctx, 10), 0) }
         val stage = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(if (transparentMethod) Color.TRANSPARENT else Color.BLACK)
             addView(glView, FrameLayout.LayoutParams(-1, -1))
             addView(hudPhone, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
             setOnTouchListener { _, e -> onStageTouch(e) }
@@ -218,6 +234,8 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
                 addView(glassesText, lp(4))
                 addView(stereoChip, lp(6))
                 addView(small("Full screen (mirror mode)", Style.Kind.PRIMARY) { setFullScreen(true) }.apply { id = R.id.btnArGlasses }, lp(6))
+                addView(small("Glasses transparency test", Style.Kind.SECONDARY) { startActivity(Intent(ctx, TransparencyTestActivity::class.java)) }.apply { id = R.id.btnArTransparency }, lp(6))
+                addView(Style.text(ctx, "Rendering method: " + method.label + if (method == com.skigatehud.core.TransparencyTest.Method.GL_BLACK) " (default)" else " (confirmed by you in the transparency test)", 12f, Style.DIM), lp(4))
                 addView(calText, lp(8))
                 addView(pair(small("Calibrate") { go(Section.AR_CALIBRATE) }.apply { id = R.id.btnArCalibrate },
                     small("Diagnostics") { go(Section.AR_DIAGNOSTICS) }.apply { id = R.id.btnArDiagnostics }), lp(6))
@@ -258,13 +276,18 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     /** Mirror mode: the black AR view fills the whole screen (the glasses show the same picture). Tap to leave. */
+    private var mirrorChecked = false
+
     fun setFullScreen(on: Boolean) {
         fullScreen = on
+        // The status line is light text: show it for 3 s, then leave only the gates.
+        hudPhone.removeCallbacks(hideHud); hudPhone.visibility = View.VISIBLE
+        if (on) hudPhone.postDelayed(hideHud, 3000)
         panel.visibility = if (on) View.GONE else View.VISIBLE
         (window.decorView.findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.getChildAt(0)?.let { root ->
             (root as? LinearLayout)?.getChildAt(0)?.visibility = if (on) View.GONE else View.VISIBLE // the rail
         }
-        if (on) toast("Tap the view to leave full screen.")
+        if (on) toast("Glasses view: only the gates on black. Tap to show the controls.")
         refresh()
     }
 
@@ -351,7 +374,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
             outputDisplay = disp?.let { "${it.name} (display ${it.displayId}, ${it.mode.physicalWidth}×${it.mode.physicalHeight})" },
             gatesTotal = r?.gates?.size ?: 0, gatesDrawn = r?.gates?.count { !it.hiddenBySlope } ?: 0,
             gatesInView = r?.gates?.count { it.inView && !it.hiddenBySlope } ?: 0, hiddenWhileMoving = locked,
-            phoneFrames = glView.renderer?.frameCount ?: 0, glassesFrames = glassesGl?.renderer?.frameCount, fullScreen = fullScreen)
+            phoneFrames = glView.frames(), glassesFrames = glassesGl?.frames(), fullScreen = fullScreen, method = method.label)
     }
 
     /** Opens the course in the Course Creator's 3D inspection view. */
@@ -391,16 +414,17 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
             override fun onCreate(savedInstanceState: Bundle?) {
                 super.onCreate(savedInstanceState)
                 window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                val gl = CourseGLView(context).apply { attachOnDemand { frame } }
+                val gl = makeSceneView(context)
+                if (transparentMethod) window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
                 val hud = Style.text(context, "", 12f, Color.argb(200, 230, 235, 240), Style.MEDIUM).apply { setPadding(Style.dp(ctx, 16), Style.dp(ctx, 10), 0, 0) }
                 setContentView(FrameLayout(context).apply {
-                    setBackgroundColor(Color.BLACK)
+                    setBackgroundColor(if (transparentMethod) Color.TRANSPARENT else Color.BLACK)
                     addView(gl, FrameLayout.LayoutParams(-1, -1)); addView(hud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
                 })
                 glassesGl = gl; glassesHud = hud
             }
-            override fun onStart() { super.onStart(); glassesGl?.onResume() }
-            override fun onStop() { glassesGl?.onPause(); super.onStop() }
+            override fun onStart() { super.onStart(); (glassesGl as? CourseGLView)?.onResume() }
+            override fun onStop() { (glassesGl as? CourseGLView)?.onPause(); super.onStop() }
         }.apply { setOnDismissListener { presentation = null; glassesGl = null; glassesHud = null }; show() }
         Log.i(LocationHub.TAG, "AR preview on presentation display ${d.name}")
         refresh()
@@ -408,11 +432,15 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
 
     override fun onResume() {
         super.onResume()
-        glView.onResume()
+        (glView as? CourseGLView)?.onResume()
+        if (transparentMethod) window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         orientation?.start()
         if (LocationHub.hasPermission(this)) LocationHub.acquire(this, this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         showOnGlasses()
+        // Mirror mode: the glasses show this whole screen, so the grey side panel and rail would
+        // glow in the glasses as an opaque rectangle. Start with only the black 3D view.
+        if (presentation == null && !mirrorChecked) { mirrorChecked = true; setFullScreen(true) }
         rebuild()
         Choreographer.getInstance().postFrameCallback(this)
     }
@@ -421,7 +449,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         Choreographer.getInstance().removeFrameCallback(this)
         LocationHub.release(this)
         orientation?.stop()
-        glView.onPause()
+        (glView as? CourseGLView)?.onPause()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onPause()
     }

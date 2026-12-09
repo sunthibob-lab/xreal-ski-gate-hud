@@ -101,6 +101,30 @@ class ArPreviewRenderTest {
     private val isWhite = { r: Int, g: Int, b: Int -> r > 120 && g > 120 && b > 120 }
     private val isYellow = { r: Int, g: Int, b: Int -> r > 150 && g > 120 && b < 60 }
 
+    @Test fun transparencyTestSceneIsTwoPolesOnPureBlack() {
+        val frame = com.skigatehud.core.TransparencyTest.scene(23.5f)
+        assertEquals(2, frame.boxes.size)
+        val img = render(frame, 960, 540)
+        ImageIO.write(img, "png", File(File("build/ar-preview").apply { mkdirs() }, "transparency_test.png"))
+        val px = IntArray(960 * 540).also { img.getRGB(0, 0, 960, 540, it, 0, 960) }
+        val r = com.skigatehud.core.TransparencyTest.analyze(px)
+        println("transparency test frame: " + r.describe())
+        assertTrue(r.describe(), r.backgroundClean)
+        assertTrue(r.red > 500 && r.blue > 500)
+        assertTrue(r.blackShare > 0.95)
+        // Red left, blue right of centre.
+        assertTrue(centroid(img, pick = isRed)!!.first < 480 && centroid(img, pick = { rr, gg, bb -> bb > 120 && rr < 60 })!!.first > 480)
+    }
+
+    @Test fun pixelClassifierSeparatesBlackDimGlowAndGateColours() {
+        val t = com.skigatehud.core.TransparencyTest
+        val black = 0xFF000000.toInt(); val clear = 0x00000000; val grey = 0xFF161B21.toInt() // the app's panel colour
+        val r = t.analyze(intArrayOf(black, black, clear, 0xFFFF1A14.toInt(), 0xFF1A6BFF.toInt(), grey))
+        assertEquals(3, r.pureBlack); assertEquals(1, r.transparent); assertEquals(1, r.red); assertEquals(1, r.blue); assertEquals(1, r.dimGlow)
+        assertTrue(!r.backgroundClean)
+        assertTrue(t.analyze(intArrayOf(black, clear, 0xFFFF1A14.toInt())).backgroundClean)
+    }
+
     @Test fun calibrationPatternAndItsAdjustmentsMoveThePixels() {
         val fov = 23.5f
         val base = render(CalibrationScene.build(ArCalibration.DEFAULT, fov), 960, 540)

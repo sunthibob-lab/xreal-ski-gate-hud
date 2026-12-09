@@ -98,7 +98,8 @@ class ArDiagnosticsActivity : SectionActivity(), SensorEventListener {
                     LinearLayout.LayoutParams(-1, Style.dp(ctx, 150)).apply { topMargin = Style.dp(ctx, 4) })
                 addView(Style.caption(ctx, "See-through check · your answers"), lp(14))
                 addView(Style.text(ctx, getString(R.string.diag_checklist_intro), 12f, Style.DIM), lp(4))
-                addView(btn("Show the test pattern (calibration)", Style.Kind.PRIMARY) { go(Section.AR_CALIBRATE) }, lp(6))
+                addView(btn("Transparency test (two poles)", Style.Kind.PRIMARY) { startActivity(android.content.Intent(ctx, TransparencyTestActivity::class.java)) }, lp(6))
+                addView(btn("Show the test pattern (calibration)") { go(Section.AR_CALIBRATE) }, lp(6))
                 addView(checklistBox, lp(6))
                 addView(btn("Clear my answers", Style.Kind.QUIET) { AppPrefs.setSeeThroughReport(this@ArDiagnosticsActivity, emptyMap()); refresh() }, lp(8))
                 addView(btn("Back to AR Preview", Style.Kind.QUIET) { go(Section.AR) }, lp(6))
@@ -228,6 +229,16 @@ class ArDiagnosticsActivity : SectionActivity(), SensorEventListener {
             l("Position source", if (st.viewpointFromGps) "GPS" + (st.gpsAccuracyM?.let { String.format(Locale.US, " ±%.0f m", it) } ?: "") else "map (course file)")
             l("Ground elevation", st.groundElevationM?.let { String.format(Locale.US, "%.1f m (lidar terrain, bare ground)", it) } ?: "unknown")
             l("View direction", (st.headingDeg?.let { String.format(Locale.US, "%.0f°", it) } ?: "?") + String.format(Locale.US, ", pitch %.0f° (set in the app, not measured)", st.pitchDeg))
+        }
+
+        h("TRANSPARENCY TEST (two poles)")
+        l("AR Preview method", AppPrefs.glassesMethod.label + if (AppPrefs.glassesMethod == com.skigatehud.core.TransparencyTest.Method.GL_BLACK) " (default)" else " (confirmed by you)")
+        val tt = AppPrefs.transparencyResults(this@ArDiagnosticsActivity)
+        for (m in com.skigatehud.core.TransparencyTest.Method.values()) {
+            val px = tt["${m.name}.pixels"]; val room = tt["${m.name}.room"]; val poles = tt["${m.name}.poles"]
+            if (px == null && room == null && poles == null) { l(m.label, "not run"); continue }
+            l(m.label, "room visible: ${room ?: "not answered"} · poles: ${poles ?: "not answered"} (your answers)" + (tt["${m.name}.display"]?.let { " · on $it" } ?: ""))
+            px?.let { l("  rendered frame", "$it (read back by the app)") }
         }
 
         h("SEE-THROUGH CHECK (reported by you, not measured)")

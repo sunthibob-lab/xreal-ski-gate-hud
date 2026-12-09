@@ -27,6 +27,7 @@ object ArStatus {
         val phoneFrames: Long,
         val glassesFrames: Long?,
         val fullScreen: Boolean,
+        val method: String = "",
     )
 
     @Volatile var last: Snapshot? = null

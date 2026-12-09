@@ -19,6 +19,22 @@ class CourseGLView @JvmOverloads constructor(context: Context, attrs: AttributeS
         preserveEGLContextOnPause = true
     }
 
+    /** True after [makeTranslucent]: the surface has an alpha channel and is cleared to (0,0,0,0). */
+    var translucent = false; private set
+
+    /**
+     * Gives this view an RGBA surface composited with alpha, on top of the window, cleared to
+     * transparent black. Must be called before attach. Used only by the transparency test and,
+     * once the user has confirmed it on the glasses, by the AR Preview.
+     */
+    fun makeTranslucent() {
+        check(renderer == null) { "makeTranslucent before attach" }
+        translucent = true
+        setEGLConfigChooser(MsaaConfigChooser(alpha = true))
+        holder.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+        setZOrderOnTop(true)
+    }
+
     fun attach(holder: SnapshotHolder) = attach(GateRenderer(holder))
 
     /** Geo/course views: [source] builds a frame on the GL thread (must be thread-safe). */
@@ -29,16 +45,17 @@ class CourseGLView @JvmOverloads constructor(context: Context, attrs: AttributeS
 
     private fun attach(r: GateRenderer, continuous: Boolean = true) {
         if (renderer != null) return
+        if (translucent) r.clearAlpha = 0f
         renderer = r.also { setRenderer(it) }
         renderMode = if (continuous) RENDERMODE_CONTINUOUSLY else RENDERMODE_WHEN_DIRTY
     }
 
     /** Tries RGB888 + depth + 4x MSAA, then falls back to no MSAA. */
-    private class MsaaConfigChooser : EGLConfigChooser {
+    private class MsaaConfigChooser(private val alpha: Boolean = false) : EGLConfigChooser {
         override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
             val es3Bit = 0x40 // EGL_OPENGL_ES3_BIT_KHR
             fun attribs(samples: Int) = intArrayOf(
-                EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_ALPHA_SIZE, if (alpha) 8 else 0,
                 EGL10.EGL_DEPTH_SIZE, 16,
                 EGL10.EGL_RENDERABLE_TYPE, es3Bit,
                 EGL10.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0,

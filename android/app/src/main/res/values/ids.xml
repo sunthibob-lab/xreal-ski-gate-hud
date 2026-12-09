@@ -97,4 +97,11 @@
     <item name="btnInspectPrev" type="id"/>
     <item name="btnSettingsCalibrate" type="id"/>
     <item name="btnSettingsDiagnostics" type="id"/>
+    <item name="ttStatus" type="id"/>
+    <item name="btnTtUse" type="id"/>
+    <item name="btnTtGlBlack" type="id"/>
+    <item name="btnTtCanvas" type="id"/>
+    <item name="btnTtGlAlpha" type="id"/>
+    <item name="btnArTransparency" type="id"/>
+    <item name="btnSettingsTransparency" type="id"/>
 </resources>

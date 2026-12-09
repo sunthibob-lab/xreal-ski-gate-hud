@@ -48,7 +48,7 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
     private val startMs = SystemClock.elapsedRealtime()
 
     override fun onSurfaceCreated(unused: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClearColor(0f, 0f, 0f, clearAlpha)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
@@ -71,6 +71,31 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         glVersion = runCatching { GLES30.glGetString(GLES30.GL_VERSION) }.getOrNull()
     }
 
+    /**
+     * Alpha of the black clear colour: 1 = opaque black (default), 0 = fully transparent, for a
+     * translucent surface (see [CourseGLView.makeTranslucent]). Set before the surface is created.
+     */
+    var clearAlpha = 1f
+
+    /** Set to receive the next drawn frame, read back from the GL frame buffer (ARGB, top row first). */
+    @Volatile var readback: ((argb: IntArray, w: Int, h: Int) -> Unit)? = null
+
+    private fun doReadback() {
+        val cb = readback ?: return
+        readback = null
+        val w = surfaceW; val h = surfaceH
+        val buf = java.nio.ByteBuffer.allocateDirect(w * h * 4).order(java.nio.ByteOrder.nativeOrder())
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        val out = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = ((h - 1 - y) * w + x) * 4
+            val r = buf.get(i).toInt() and 255; val g = buf.get(i + 1).toInt() and 255
+            val b = buf.get(i + 2).toInt() and 255; val a = buf.get(i + 3).toInt() and 255
+            out[y * w + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        cb(out, w, h)
+    }
+
     /** Frames drawn by this renderer (read from the UI thread for the diagnostics fps). */
     @Volatile var frameCount = 0L; private set
     val surfaceSize get() = surfaceW to surfaceH
@@ -91,13 +116,15 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         val frame = frameSource(animTime)
         frameCount++
         val eyes = com.skigatehud.core.FrameProjection.eyes(frame)
-        if (eyes.size == 1) { drawView(frame, frame.camera, aspect, 0); return }
+        if (eyes.size == 1) { drawView(frame, frame.camera, aspect, 0); doReadback(); return }
         // Side by side: each eye gets half the width, the camera shifted half the eye distance sideways.
         val half = surfaceW / 2
         for ((k, e) in eyes.withIndex()) {
             GLES30.glViewport(k * half, 0, half, surfaceH)
             drawView(frame, e.second, if (surfaceH > 0) half.toFloat() / surfaceH else 1f, e.first)
         }
+        GLES30.glViewport(0, 0, surfaceW, surfaceH)
+        doReadback()
     }
 
     private fun drawView(frame: SceneFrame, c: com.skigatehud.core.CameraPose, aspect: Float, eye: Int) {

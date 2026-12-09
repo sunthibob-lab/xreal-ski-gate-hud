@@ -55,7 +55,7 @@ namespace SkiGates
         {
             if (xrCamera == null) xrCamera = Camera.main;
             xrCamera.clearFlags = CameraClearFlags.SolidColor;
-            xrCamera.backgroundColor = Color.black; // transparent on the glasses
+            xrCamera.backgroundColor = new Color(0, 0, 0, 0); // black, alpha 0: no light on the additive display; alpha 0 for any compositor that blends
             xrCamera.farClipPlane = 600f;
             BuildHud();
 
