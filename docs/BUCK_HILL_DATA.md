@@ -67,12 +67,13 @@ was measured from the data in this repository or reproduced by its tests (`BuckH
   * Pylons and stations are not counted as lifts.
 * **Where it's fetched:** on the phone, from the "Download runs" button. It is cached in
   `filesDir/osm/buckhill.json` and replaced only by a response that parses.
-* **Why not built in:** overpass-api.de could not be reached from the build environment, even
-  after it was allowed: every TLS connection was reset. So **no OSM data is bundled, and none was
-  invented**. The parser and the whole download/cache/draw path are tested with a clearly marked
-  *synthetic* Overpass response.
-* How complete Buck Hill is in OSM is unknown until the first download on the device. The map
-  shows the count ("N runs, M lifts") and the OSM data date.
+* **Built in (v6.1):** an OpenStreetMap extract of 9 Dec 2026 (31 ski elements, from the OSM API
+  after overpass-api.de kept resetting TLS connections) is bundled as
+  `assets/osm/buckhill_osm.json` and used whenever no newer download is cached. "Download runs"
+  still replaces it with a fresh copy.
+* Names and ratings are checked against the official 2025–26 trail map, with every disagreement
+  written down: see [BUCK_HILL_TRAILS.md](BUCK_HILL_TRAILS.md). Runs without an OSM line
+  (Dash's Drop, Coyote Cutoff) are listed but not drawn.
 
 ## 5. Course generation on the terrain
 

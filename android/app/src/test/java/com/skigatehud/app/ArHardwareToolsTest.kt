@@ -181,7 +181,8 @@ class ArHardwareToolsTest {
         waitFor("terrain") { m.terrain.loaded }
         assertTrue(m.previewing)
         assertEquals(CourseInspection.View.OVERVIEW, m.inspectMode)
-        assertTrue(text(m, R.id.inspectText).contains("no run data")) // cannot check runs without data: says so
+        // Built-in run lines: the gates are checked against them.
+        assertTrue(text(m, R.id.inspectText), text(m, R.id.inspectText).let { it.contains("on mapped runs") || it.contains("Outside mapped runs") })
         m.findViewById<View>(R.id.btnInspectNext).performClick()
         assertEquals(CourseInspection.View.GATE, m.inspectMode); assertEquals(0, m.inspectGate); assertEquals(0, m.selected)
         assertTrue(text(m, R.id.inspectText), text(m, R.id.inspectText).startsWith("Gate 1 of 10 · red"))

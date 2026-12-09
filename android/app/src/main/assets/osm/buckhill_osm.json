@@ -1,0 +1,940 @@
+{
+ "version": 0.6,
+ "generator": "tools/osm_xml_to_overpass.py from api.openstreetmap.org/api/0.6/map",
+ "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+ "osm3s": {
+  "timestamp_osm_base": "2026-12-09T00:00:00Z"
+ },
+ "elements": [
+  {
+   "type": "way",
+   "id": 246969628,
+   "version": 3,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "rope_tow",
+    "name": "Kildow's Climb Rope Tow"
+   },
+   "geometry": [
+    {
+     "lat": 44.723202,
+     "lon": -93.2834047
+    },
+    {
+     "lat": 44.7226932,
+     "lon": -93.2869908
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 246969629,
+   "version": 5,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "chair_lift",
+    "aerialway:occupancy": "3",
+    "name": "Triple Chair"
+   },
+   "geometry": [
+    {
+     "lat": 44.7245246,
+     "lon": -93.2841074
+    },
+    {
+     "lat": 44.724469,
+     "lon": -93.2845902
+    },
+    {
+     "lat": 44.7243812,
+     "lon": -93.285354
+    },
+    {
+     "lat": 44.7242843,
+     "lon": -93.2861958
+    },
+    {
+     "lat": 44.7241868,
+     "lon": -93.2870432
+    },
+    {
+     "lat": 44.7241092,
+     "lon": -93.2877177
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 246969630,
+   "version": 4,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "chair_lift",
+    "aerialway:occupancy": "4",
+    "name": "Quad Chair - South"
+   },
+   "geometry": [
+    {
+     "lat": 44.7228857,
+     "lon": -93.2829729
+    },
+    {
+     "lat": 44.7228127,
+     "lon": -93.2834113
+    },
+    {
+     "lat": 44.7227087,
+     "lon": -93.2840365
+    },
+    {
+     "lat": 44.7225898,
+     "lon": -93.284751
+    },
+    {
+     "lat": 44.722466,
+     "lon": -93.2854948
+    },
+    {
+     "lat": 44.7222148,
+     "lon": -93.2870042
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 246969632,
+   "version": 4,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "chair_lift",
+    "aerialway:occupancy": "4",
+    "name": "Quad Chair - Center"
+   },
+   "geometry": [
+    {
+     "lat": 44.7237032,
+     "lon": -93.283048
+    },
+    {
+     "lat": 44.7236609,
+     "lon": -93.2834028
+    },
+    {
+     "lat": 44.7236186,
+     "lon": -93.2837576
+    },
+    {
+     "lat": 44.7235908,
+     "lon": -93.2839909
+    },
+    {
+     "lat": 44.7235595,
+     "lon": -93.2842536
+    },
+    {
+     "lat": 44.723499,
+     "lon": -93.2847612
+    },
+    {
+     "lat": 44.7234414,
+     "lon": -93.2852443
+    },
+    {
+     "lat": 44.7233857,
+     "lon": -93.2857118
+    },
+    {
+     "lat": 44.7233236,
+     "lon": -93.2862323
+    },
+    {
+     "lat": 44.7232769,
+     "lon": -93.2866245
+    },
+    {
+     "lat": 44.7232273,
+     "lon": -93.2870406
+    },
+    {
+     "lat": 44.7231811,
+     "lon": -93.287428
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 246969633,
+   "version": 5,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "magic_carpet",
+    "name": "Magic Carpet"
+   },
+   "geometry": [
+    {
+     "lat": 44.7249454,
+     "lon": -93.2844396
+    },
+    {
+     "lat": 44.7250996,
+     "lon": -93.285799
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 256868614,
+   "version": 3,
+   "timestamp": "2021-06-09T19:47:13Z",
+   "tags": {
+    "aerialway": "rope_tow",
+    "name": "Little Jibber Tow Rope"
+   },
+   "geometry": [
+    {
+     "lat": 44.7250667,
+     "lon": -93.2862569
+    },
+    {
+     "lat": 44.7247304,
+     "lon": -93.2870563
+    },
+    {
+     "lat": 44.7244254,
+     "lon": -93.2877814
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 256868615,
+   "version": 2,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "magic_carpet",
+    "name": "Wonder Carpet"
+   },
+   "geometry": [
+    {
+     "lat": 44.7249223,
+     "lon": -93.2844457
+    },
+    {
+     "lat": 44.7249656,
+     "lon": -93.2848299
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 256868617,
+   "version": 2,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "rope_tow",
+    "name": "Freeway Rope Tow"
+   },
+   "geometry": [
+    {
+     "lat": 44.7224294,
+     "lon": -93.2830083
+    },
+    {
+     "lat": 44.7216385,
+     "lon": -93.282952
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 659236996,
+   "version": 3,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "magic_carpet",
+    "name": "Magic Carpet"
+   },
+   "geometry": [
+    {
+     "lat": 44.7252215,
+     "lon": -93.286874
+    },
+    {
+     "lat": 44.7252831,
+     "lon": -93.2874173
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 659236997,
+   "version": 3,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "magic_carpet",
+    "bridge": "yes",
+    "name": "Magic Carpet"
+   },
+   "geometry": [
+    {
+     "lat": 44.7250996,
+     "lon": -93.285799
+    },
+    {
+     "lat": 44.7252215,
+     "lon": -93.286874
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919232,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Halfpipe",
+    "piste:difficulty": "freeride",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7216364,
+     "lon": -93.2826847
+    },
+    {
+     "lat": 44.7224406,
+     "lon": -93.2827437
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919233,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Rail Yard",
+    "piste:difficulty": "easy",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7220214,
+     "lon": -93.2870513
+    },
+    {
+     "lat": 44.7218575,
+     "lon": -93.2868689
+    },
+    {
+     "lat": 44.7217241,
+     "lon": -93.2866222
+    },
+    {
+     "lat": 44.721644,
+     "lon": -93.2861286
+    },
+    {
+     "lat": 44.7216478,
+     "lon": -93.2853508
+    },
+    {
+     "lat": 44.7216974,
+     "lon": -93.2847714
+    },
+    {
+     "lat": 44.7220785,
+     "lon": -93.2841384
+    },
+    {
+     "lat": 44.7227265,
+     "lon": -93.2832265
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919234,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "The Knob",
+    "piste:difficulty": "intermediate",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.721705,
+     "lon": -93.2837522
+    },
+    {
+     "lat": 44.7226464,
+     "lon": -93.283087
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919235,
+   "version": 2,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "name": "Warner's Way",
+    "piste:difficulty": "intermediate",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7224711,
+     "lon": -93.2871103
+    },
+    {
+     "lat": 44.7222539,
+     "lon": -93.2864076
+    },
+    {
+     "lat": 44.7221509,
+     "lon": -93.2859999
+    },
+    {
+     "lat": 44.7221014,
+     "lon": -93.2855654
+    },
+    {
+     "lat": 44.7221723,
+     "lon": -93.2852356
+    },
+    {
+     "lat": 44.7222653,
+     "lon": -93.2848036
+    },
+    {
+     "lat": 44.7227684,
+     "lon": -93.2833123
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919236,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Olympic Dreams",
+    "piste:difficulty": "intermediate",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7226884,
+     "lon": -93.2861233
+    },
+    {
+     "lat": 44.7230581,
+     "lon": -93.283382
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919237,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Mouse Pass",
+    "piste:difficulty": "easy",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7225624,
+     "lon": -93.2872289
+    },
+    {
+     "lat": 44.722674,
+     "lon": -93.2873762
+    },
+    {
+     "lat": 44.7227507,
+     "lon": -93.2875725
+    },
+    {
+     "lat": 44.7227949,
+     "lon": -93.2877165
+    },
+    {
+     "lat": 44.7228251,
+     "lon": -93.2878736
+    },
+    {
+     "lat": 44.7228809,
+     "lon": -93.2879914
+    },
+    {
+     "lat": 44.7229926,
+     "lon": -93.2880765
+    },
+    {
+     "lat": 44.7231577,
+     "lon": -93.2880863
+    },
+    {
+     "lat": 44.7233786,
+     "lon": -93.2879849
+    },
+    {
+     "lat": 44.7235785,
+     "lon": -93.2879227
+    },
+    {
+     "lat": 44.7236681,
+     "lon": -93.2878687
+    },
+    {
+     "lat": 44.7240982,
+     "lon": -93.2871062
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919238,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Crossroads",
+    "piste:difficulty": "advanced",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7229856,
+     "lon": -93.2869671
+    },
+    {
+     "lat": 44.7234692,
+     "lon": -93.2831315
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919239,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Milk Run",
+    "piste:difficulty": "advanced",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7232623,
+     "lon": -93.2874482
+    },
+    {
+     "lat": 44.7236506,
+     "lon": -93.2857824
+    },
+    {
+     "lat": 44.7238459,
+     "lon": -93.2834424
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919240,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Redtail Ridge",
+    "piste:difficulty": "intermediate",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7235088,
+     "lon": -93.2876216
+    },
+    {
+     "lat": 44.7237273,
+     "lon": -93.2871798
+    },
+    {
+     "lat": 44.7240808,
+     "lon": -93.286306
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919241,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Redtail Ridge",
+    "piste:difficulty": "freeride",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7240808,
+     "lon": -93.286306
+    },
+    {
+     "lat": 44.7243238,
+     "lon": -93.2842982
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919242,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "aerialway": "rope_tow",
+    "name": "Red Tail Rope Tow"
+   },
+   "geometry": [
+    {
+     "lat": 44.7242215,
+     "lon": -93.2845338
+    },
+    {
+     "lat": 44.7239913,
+     "lon": -93.2862684
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919243,
+   "version": 3,
+   "timestamp": "2021-10-17T02:17:31Z",
+   "tags": {
+    "name": "Teacher's Pet",
+    "piste:difficulty": "easy",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7242395,
+     "lon": -93.2878163
+    },
+    {
+     "lat": 44.7247768,
+     "lon": -93.2843002
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919244,
+   "version": 2,
+   "timestamp": "2023-09-01T19:44:11Z",
+   "tags": {
+    "name": "Little Jibber",
+    "piste:difficulty": "freeride",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7244967,
+     "lon": -93.2878917
+    },
+    {
+     "lat": 44.724788,
+     "lon": -93.2872681
+    },
+    {
+     "lat": 44.725339,
+     "lon": -93.2860888
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919245,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Woodchuck Way",
+    "piste:difficulty": "novice",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7241143,
+     "lon": -93.2879115
+    },
+    {
+     "lat": 44.7244897,
+     "lon": -93.2879379
+    },
+    {
+     "lat": 44.7253226,
+     "lon": -93.2879478
+    },
+    {
+     "lat": 44.7253859,
+     "lon": -93.2878884
+    },
+    {
+     "lat": 44.725414,
+     "lon": -93.2877299
+    },
+    {
+     "lat": 44.7254258,
+     "lon": -93.2875846
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919246,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "Deer Run",
+    "piste:difficulty": "intermediate",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7254258,
+     "lon": -93.2875846
+    },
+    {
+     "lat": 44.725339,
+     "lon": -93.2860888
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 749919247,
+   "version": 1,
+   "timestamp": "2019-11-26T21:14:29Z",
+   "tags": {
+    "name": "School Yard",
+    "piste:difficulty": "easy",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.725339,
+     "lon": -93.2860888
+    },
+    {
+     "lat": 44.7250926,
+     "lon": -93.2844411
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1030840325,
+   "version": 1,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "name": "Sailer's Chute",
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7226884,
+     "lon": -93.2861233
+    },
+    {
+     "lat": 44.7221723,
+     "lon": -93.2852356
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1030840330,
+   "version": 1,
+   "timestamp": "2022-02-13T05:31:43Z",
+   "tags": {
+    "aerialway": "magic_carpet",
+    "name": "Snow Tubing Lift"
+   },
+   "geometry": [
+    {
+     "lat": 44.7256645,
+     "lon": -93.2853123
+    },
+    {
+     "lat": 44.7256653,
+     "lon": -93.2874574
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1030840331,
+   "version": 2,
+   "timestamp": "2023-12-28T18:24:27Z",
+   "tags": {
+    "lit": "yes",
+    "name": "Snow Tubing Area",
+    "piste:type": "sled"
+   },
+   "geometry": [
+    {
+     "lat": 44.7257882,
+     "lon": -93.2872723
+    },
+    {
+     "lat": 44.7257537,
+     "lon": -93.284905
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1204269238,
+   "version": 1,
+   "timestamp": "2023-09-01T19:44:11Z",
+   "tags": {
+    "piste:type": "downhill"
+   },
+   "geometry": [
+    {
+     "lat": 44.724788,
+     "lon": -93.2872681
+    },
+    {
+     "lat": 44.724989,
+     "lon": -93.2875058
+    },
+    {
+     "lat": 44.7251318,
+     "lon": -93.2877167
+    },
+    {
+     "lat": 44.7252736,
+     "lon": -93.2877203
+    },
+    {
+     "lat": 44.7254258,
+     "lon": -93.2875846
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1344641638,
+   "version": 3,
+   "timestamp": "2026-07-14T01:59:18Z",
+   "tags": {
+    "addr:city": "Burnsville",
+    "addr:housenumber": "15400",
+    "addr:postcode": "55306",
+    "addr:state": "MN",
+    "addr:street": "Buck Hill Road",
+    "description": "Small ski area since 1954 offering equipment rentals, lessons & snow tubing, plus a restaurant.",
+    "fee": "yes",
+    "landuse": "winter_sports",
+    "lodging": "no",
+    "name": "Buck Hill",
+    "opening_hours": "Mo-Th 10:00-21:00; Fr-Su,PH 09:00-21:00",
+    "operator": "Independent",
+    "ski": "yes",
+    "ski:night": "yes",
+    "ski:passes": "Indy",
+    "ski:trails": "16",
+    "ski:trails:black": "4",
+    "ski:trails:blue": "6",
+    "ski:trails:green": "6",
+    "snowmaking": "yes",
+    "source": "local knowledge",
+    "sport": "skiing",
+    "website": "https://buckhill.com/",
+    "wikidata": "Q4982867",
+    "wikipedia": "en:Buck Hill"
+   },
+   "geometry": [
+    {
+     "lat": 44.7210761,
+     "lon": -93.2878563
+    },
+    {
+     "lat": 44.7211875,
+     "lon": -93.2822975
+    },
+    {
+     "lat": 44.7237733,
+     "lon": -93.2826371
+    },
+    {
+     "lat": 44.7264416,
+     "lon": -93.2830644
+    },
+    {
+     "lat": 44.7262752,
+     "lon": -93.2839895
+    },
+    {
+     "lat": 44.726105,
+     "lon": -93.2843278
+    },
+    {
+     "lat": 44.7260348,
+     "lon": -93.2859064
+    },
+    {
+     "lat": 44.7260649,
+     "lon": -93.2865971
+    },
+    {
+     "lat": 44.7259047,
+     "lon": -93.2872455
+    },
+    {
+     "lat": 44.7256142,
+     "lon": -93.2876402
+    },
+    {
+     "lat": 44.7255742,
+     "lon": -93.287908
+    },
+    {
+     "lat": 44.7249096,
+     "lon": -93.2880075
+    },
+    {
+     "lat": 44.7239852,
+     "lon": -93.2880809
+    },
+    {
+     "lat": 44.7228602,
+     "lon": -93.2888664
+    },
+    {
+     "lat": 44.7221992,
+     "lon": -93.288796
+    },
+    {
+     "lat": 44.7216584,
+     "lon": -93.2885423
+    },
+    {
+     "lat": 44.7213179,
+     "lon": -93.2884718
+    },
+    {
+     "lat": 44.7210274,
+     "lon": -93.2881053
+    },
+    {
+     "lat": 44.7210761,
+     "lon": -93.2878563
+    }
+   ]
+  }
+ ]
+}

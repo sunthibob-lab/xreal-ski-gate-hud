@@ -16,9 +16,10 @@ import java.util.concurrent.Executors
 
 /**
  * Buck Hill's runs and lifts from OpenStreetMap, through the public Overpass API
- * (overpass-api.de). Downloaded on request, cached on the device (filesDir/osm/buckhill.json)
- * and shown with "© OpenStreetMap contributors" (ODbL). Nothing is ever made up: until the data
- * has been downloaded the map simply has no runs, and says why.
+ * (overpass-api.de). A copy downloaded on 9 Dec 2026 is built into the app (assets/osm); "Download
+ * runs" fetches a newer one, cached on the device (filesDir/osm/buckhill.json). Shown with
+ * "© OpenStreetMap contributors" (ODbL). Nothing is made up: names and difficulties shown on the
+ * map are checked against the official trail maps in [com.skigatehud.core.geo.BuckHillTrails].
  */
 object SkiMapRepository {
     private const val TAG = "SkiGateHud"
@@ -47,13 +48,13 @@ object SkiMapRepository {
         val app = ctx.applicationContext
         exec.execute {
             val f = cacheFile(app)
-            val s = if (!f.isFile) State(SkiMap.EMPTY, "not downloaded yet", null, false) else try {
+            val s = if (!f.isFile) bundled(app) else try {
                 val m = OverpassParser.parse(f.readText())
                 State(m, "OpenStreetMap, downloaded ${java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(f.lastModified()))}" +
                     (m.timestamp?.let { " (data as of ${it.take(10)})" } ?: ""), null, false)
             } catch (e: Exception) {
                 Log.w(TAG, "osm cache unreadable", e); f.delete()
-                State(SkiMap.EMPTY, "not downloaded yet", "saved copy was damaged and was removed", false)
+                bundled(app).copy(error = "saved copy was damaged and was removed")
             }
             post { state = s; done(s) }
         }
@@ -82,6 +83,20 @@ object SkiMapRepository {
             }
             post { state = s; done(s) }
         }
+    }
+
+    /** Path of the OSM extract built into the app (tools/osm_xml_to_overpass.py). */
+    const val ASSET = "osm/buckhill_osm.json"
+    /** When the built-in extract was downloaded from api.openstreetmap.org. */
+    const val BUNDLED_DATE = "9 Dec 2026"
+
+    /** The Buck Hill runs and lifts built into the app: works offline, replaced by a newer download. */
+    fun bundled(ctx: Context): State = try {
+        val m = ctx.assets.open(ASSET).use { OverpassParser.parse(it.readBytes().toString(Charsets.UTF_8)) }
+        State(m, "OpenStreetMap, built in (downloaded $BUNDLED_DATE)", null, false)
+    } catch (e: Exception) {
+        Log.w(TAG, "bundled osm unreadable", e)
+        State(SkiMap.EMPTY, "not downloaded yet", null, false)
     }
 
     private fun post(r: () -> Unit) = Handler(Looper.getMainLooper()).post(r)

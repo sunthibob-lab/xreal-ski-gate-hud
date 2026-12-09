@@ -77,7 +77,8 @@ class CourseGeneratorWorkflowTest {
         m.setProbe(m.proj.toLocal(summit))
         val probe = text(m, R.id.probeText)
         assertTrue(probe, probe.contains("44.72316") && probe.contains("Elevation 369") && probe.contains("Slope"))
-        assertTrue(probe, probe.contains("no run data")) // never pretends to know the runs
+        // Built-in OpenStreetMap lines under the official trail-map name and rating.
+        assertTrue(probe, probe.contains("Nearest run: Milk Run (expert)") && probe.contains("(mapped line)"))
         m.findViewById<View>(R.id.btnUseAsStart).performClick()
         val handOver = shadowOf(m).nextStartedActivity
         assertEquals(HillMapActivity::class.java.name, handOver.component!!.className)
@@ -98,7 +99,7 @@ class CourseGeneratorWorkflowTest {
             assertTrue(BuckHill.contains(g.point)); assertNotNull(g.point.altM)
         }
         assertTrue(gates.first().point.altM!! > gates.last().point.altM!! + 40)
-        assertTrue(text(a, R.id.terrainCheckText).contains("not done"))
+        assertTrue(text(a, R.id.terrainCheckText), text(a, R.id.terrainCheckText).contains("Ski-terrain check"))
         // Gate width and a shorter course.
         a.stepGateWidth(1.0)
         assertEquals(5.0, a.course.gates.first().widthM, 1e-9)
@@ -130,7 +131,10 @@ class CourseGeneratorWorkflowTest {
         val r = ar.result!!
         assertTrue(r.frame.boxes.isNotEmpty())
         assertEquals(null, r.frame.terrain)
-        assertTrue(r.gates.count { it.inView && !it.hiddenBySlope } >= 3)
+        // The line now follows the mapped run (built-in OSM data): from the summit the convex
+        // rollover hides most gates below, and the preview says so instead of drawing them.
+        assertTrue(r.gates.joinToString { "${it.inView}/${it.hiddenBySlope}" }, r.gates.count { it.inView } >= 3)
+        assertTrue(r.gates.count { it.inView && !it.hiddenBySlope } >= 1)
         assertTrue(text(ar, R.id.arModeText).contains("HEAD-RELATIVE"))
         assertEquals(ArPreviewActivity::class.java.getDeclaredMethod("getTracking").invoke(ar).toString(), "HEAD_RELATIVE")
         ar.stepViewpoint(1)

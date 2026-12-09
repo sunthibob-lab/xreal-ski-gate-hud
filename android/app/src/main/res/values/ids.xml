@@ -121,4 +121,21 @@
     <item name="courseSummaryCard" type="id"/>
     <item name="mountainElevation" type="id"/>
     <item name="mountainSlope" type="id"/>
+    <item name="btnMap2D" type="id"/>
+    <item name="btnUseRun" type="id"/>
+    <item name="toggleTrails" type="id"/>
+    <item name="toggleNames" type="id"/>
+    <item name="toggleLifts" type="id"/>
+    <item name="toggleContours" type="id"/>
+    <item name="toggleShading" type="id"/>
+    <item name="toggleLegend" type="id"/>
+    <item name="trailSearch" type="id"/>
+    <item name="trailList" type="id"/>
+    <item name="runCard" type="id"/>
+    <item name="runCardTitle" type="id"/>
+    <item name="runCardBody" type="id"/>
+    <item name="btnRunZoom" type="id"/>
+    <item name="btnRunFullMap" type="id"/>
+    <item name="btnRunBuild" type="id"/>
+    <item name="runCardDetails" type="id"/>
 </resources>

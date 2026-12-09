@@ -34,6 +34,12 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
 
     // Terrain: one mesh at a time, uploaded when the frame carries a different one.
     private var terrainProgram = 0
+    private var tContourOn = -1
+    private var tShade = -1
+    /** Terrain contour lines on/off (map toggle). */
+    @Volatile var terrainContours = true
+    /** Slope shading and sun lighting on/off (off: flat light snow). */
+    @Volatile var terrainShading = true
     private var tMvp = 0; private var tView = 0; private var tFog = 0; private var tOffset = 0; private var tContour = 0
     private var terrainVao = 0
     private val terrainBuffers = IntArray(2)
@@ -65,6 +71,8 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         tFog = GLES30.glGetUniformLocation(terrainProgram, "uFog")
         tOffset = GLES30.glGetUniformLocation(terrainProgram, "uElevOffset")
         tContour = GLES30.glGetUniformLocation(terrainProgram, "uContour")
+        tContourOn = GLES30.glGetUniformLocation(terrainProgram, "uContourOn")
+        tShade = GLES30.glGetUniformLocation(terrainProgram, "uShade")
         terrainMesh = null; terrainVao = 0 // a new GL context: buffers are gone
         // As reported by the GL driver (shown on the AR diagnostics page).
         glRenderer = runCatching { GLES30.glGetString(GLES30.GL_RENDERER) }.getOrNull()
@@ -161,6 +169,8 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         GLES30.glUniform1f(tOffset, mesh.elevationOffsetM)
         // Contour every 10 m (bold every 50 m); every 25 m on a big area, 5 m on a small hill.
         GLES30.glUniform1f(tContour, when { mesh.maxY - mesh.minY > 600f -> 25f; mesh.maxY - mesh.minY < 150f -> 5f; else -> 10f })
+        GLES30.glUniform1f(tContourOn, if (terrainContours) 1f else 0f)
+        GLES30.glUniform1f(tShade, if (terrainShading) 1f else 0f)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, terrainIndexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindVertexArray(0)
     }
@@ -280,6 +290,8 @@ in float vDepth;
 in float vElev;
 uniform vec2 uFog;
 uniform float uContour;
+uniform float uContourOn;
+uniform float uShade;
 out vec4 fragColor;
 float line(float v) {
     float w = fwidth(v);
@@ -291,13 +303,14 @@ void main() {
     float steep = 1.0 - n.y;                      // 0 flat, ~0.13 at 30 degrees
     vec3 snow = vec3(0.70, 0.75, 0.80);
     vec3 rock = vec3(0.36, 0.42, 0.52);
-    vec3 base = mix(snow, rock, smoothstep(0.06, 0.30, steep));
+    vec3 base = mix(snow, mix(snow, rock, smoothstep(0.06, 0.30, steep)), uShade);
     vec3 L = normalize(vec3(-0.45, 0.75, 0.48));
     float diffuse = max(dot(n, L), 0.0);
-    vec3 col = base * (0.30 + 0.70 * diffuse);
+    // Shading off: flat light snow (only the trail colours and contours stand out).
+    vec3 col = mix(base * 0.88, base * (0.30 + 0.70 * diffuse), uShade);
     float minor = line(vElev / uContour);
     float major = line(vElev / (uContour * 5.0));
-    col = mix(col, vec3(0.16, 0.22, 0.30), max(minor * 0.45, major * 0.8));
+    col = mix(col, vec3(0.16, 0.22, 0.30), max(minor * 0.45, major * 0.8) * uContourOn);
     float t = clamp((vDepth - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     float fog = 1.0 - t * t * (3.0 - 2.0 * t);
     fragColor = vec4(col * fog, 1.0);

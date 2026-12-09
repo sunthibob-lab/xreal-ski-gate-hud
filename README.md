@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 6.0 (redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
+# XREAL Ski HUD — Version 6.1 (Buck Hill trail map · redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,72 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 6.1: Buck Hill trail map
+
+The 3D Mountain and the Course Creator now show a proper trail map of Buck Hill. Every name,
+rating, line and disagreement is documented in [docs/BUCK_HILL_TRAILS.md](docs/BUCK_HILL_TRAILS.md).
+
+**Data (checked 9 Dec 2026).**
+* Lines come from OpenStreetMap. An extract is now **built in**, so runs show without a download.
+* Names and ratings come from the official 2025–26 trail map. Older sources are used only to explain differences:
+  * the 2022 official map;
+  * the resort's responsibility-code page and posts.
+* 15 numbered trails, 10 lifts.
+* **Not drawn: Dash's Drop and Coyote Cutoff.** No mapped line exists, and no position is guessed. They are still listed.
+* **Deer Run** is on the 2022 map, not the 2025–26 one. It is drawn with that warning.
+* **Teacher's Pet** is green in OSM and on the 2022 map, and blue on 2025–26. Blue is shown.
+* The one unnamed OSM run stays unnamed.
+
+**Map.**
+* **Runs:** continuous lines about 5 dp wide in the trail-map colours: ● green, ■ blue, ◆ black, orange park.
+* **Labels:** name pills that never overlap each other or the buttons.
+* **Lifts:**
+  * chairlifts are solid with tower dots;
+  * rope tows are dashed;
+  * carpets are dotted;
+  * each lift label has an icon.
+* **Legend.**
+* **Layer toggles:** runs and lifts, names, lifts, contours, terrain shading, legend.
+* **2D / 3D:** 2D is a north-up top-down map with tilt locked. 3D is the tilted view.
+
+**Selecting a run.**
+* Tap a run line or its label, or search the run list.
+* The run is highlighted and the others are dimmed.
+* A card shows:
+  * the rating;
+  * the length along the mapped line;
+  * the vertical drop from the built-in lidar (snow not included; not shown on coarse terrain);
+  * the official-map status;
+  * a details dialog with sources and disagreements.
+* **Zoom** frames the run. **Full map** returns to the whole hill.
+
+**Course Creator.**
+* The Course Creator uses the same trail data and drawing.
+* To start a course on a run:
+  * tap **Build course** on the card (from either screen);
+  * or use **Use a run…** under Start and finish.
+* The start goes at the top of the run's line and the finish at the bottom (lidar elevation).
+* The course line is kept within 15 m of that run's mapped line, and gates are placed if the course is empty.
+* Picking a start or finish by hand releases the run.
+
+**Tested vs not tested.**
+* **Tested (JVM / Robolectric):**
+  * catalogue ↔ bundled data;
+  * lift order;
+  * lidar drops;
+  * names, ratings and search;
+  * the card;
+  * tap on a projected run line;
+  * toggles and 2D;
+  * building a course on Warner's Way, with all gates within 25 m of its line.
+* **Not tested:**
+  * the OpenGL drawing of the run lines, contours and shading switches. Robolectric cannot render GL, and the emulator could not start here (no hardware acceleration).
+  * the map on the Beam Pro itself.
+* `build/screenshots/v6_trailmap_approx*.png` are a labelled **software approximation** for layout review, not the app's GL output.
+
+**Safety.** Lines are approximate map positions, for planning while standing still. They are not
+for navigation or obstacle avoidance, and the map still hides itself when GPS shows you moving.
 
 ## Version 6.0: redesigned interface
 

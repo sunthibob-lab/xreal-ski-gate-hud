@@ -81,9 +81,10 @@ class HillMapSmokeTest {
         assertTrue(a.terrain.last!!.builtIn)
         assertEquals(369.0, a.terrain.ground!!.elevationAt(a.proj.toLocal(summit))!!, 1.0)
         waitFor("mesh") { a.terrain.mesh != null }
-        // Nothing downloaded: runs and lifts say so instead of showing anything made up.
+        // Nothing downloaded: the OpenStreetMap extract built into the app is used, and says so.
+        waitFor("built-in osm") { a.skiMap.runs.isNotEmpty() }
         var text = a.window.decorView.allText()
-        assertTrue(text, text.contains("Runs and lifts: not downloaded yet"))
+        assertTrue(text, text.contains("OpenStreetMap, built in"))
 
         a.setStart(a.proj.toLocal(summit))
         assertEquals(HillMapActivity.Mode.PICK_FINISH, a.mode)
@@ -152,10 +153,11 @@ class HillMapSmokeTest {
         }
         val a = Robolectric.buildActivity(HillMapActivity::class.java).setup().get()
         waitFor("terrain") { a.terrain.loaded }
-        a.window.decorView.allText().let { assertTrue(it, it.contains("Runs and lifts: not downloaded yet")) }
+        waitFor("built-in osm") { a.skiMap.runs.isNotEmpty() }
+        a.window.decorView.allText().let { assertTrue(it, it.contains("OpenStreetMap, built in")) }
         a.findViewById<View>(R.id.btnMapStart) // exists
         a.findViewById<View>(R.id.btnMapDownload).performClick()
-        waitFor("osm") { a.skiMap.runs.isNotEmpty() }
+        waitFor("downloaded osm") { a.skiMap.runs.size == 1 } // replaces the built-in data
         assertEquals("Test Run", a.skiMap.runs[0].name)
         assertEquals(1, a.skiMap.lifts.size)
         assertTrue(SkiMapRepository.cacheFile(app).isFile)
@@ -167,7 +169,7 @@ class HillMapSmokeTest {
         SkiMapRepository.fetcher = { throw java.net.UnknownHostException("overpass-api.de") }
         SkiMapRepository.resetForTest()
         val b = Robolectric.buildActivity(HillMapActivity::class.java).setup().get()
-        waitFor("cached osm") { b.skiMap.runs.isNotEmpty() }
+        waitFor("cached osm") { b.skiMap.runs.size == 1 }
         assertTrue(b.window.decorView.allText().contains("1 runs, 1 lifts · OpenStreetMap"))
     }
 
