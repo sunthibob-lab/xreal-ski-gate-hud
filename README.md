@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 5.4.1 (AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
+# XREAL Ski HUD — Version 6.0 (redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,49 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 6.0: redesigned interface
+
+A new look for every main screen. **Nothing was removed**, and **the Air 2 background bug below is
+still open**: this release changes the phone interface only, not how the glasses display.
+
+* **Design system:** deep navy backgrounds, white text, blue for actions and the selected tab,
+  red and blue for gates, green only for "working/measured" and amber only for "estimate or
+  limited". Rounded cards with subtle gradients, larger text (no 11 sp labels), and reusable
+  components (`ui/Style.kt`, `ui/Components.kt`): cards, buttons, stat tiles, sliders,
+  expandable sections, segmented controls, round map buttons. No continuous animations, so the
+  GL scenes keep the CPU and GPU.
+* **Bottom navigation:** Home · Mountain · Courses · AR Preview · Run History · Settings
+  (60 dp, icons with short labels). It hides in full-screen glasses mode.
+* **Home:** "Ready for the mountain?", a card for the selected mountain and course with
+  **Create Course** and **View Mountain**, a summary of your runs with recent activity, GPS and
+  location status, Record a run, AR Preview, a settings shortcut and the older tools under
+  **More tools**.
+* **Courses (Course Creator):** start and finish card, difficulty preset, **sliders** for gate
+  spacing (or number of gates), gate width and course length, an expandable **Advanced Options**
+  section (course width, gate 1 colour and side, follow runs, real-gate survey, map data), a
+  live **course summary**, and a sticky **Save Course** button. Start and finish are drawn as
+  pins on the exact ground spot.
+* **Mountain:** the 3D terrain takes most of the screen, with round **zoom and rotate** buttons
+  and **Elevation** and **Slope** cards for the tapped spot.
+* **AR Preview:** two large buttons (**Show on glasses**, **Calibrate**) and a status card that
+  separates what works from what the hardware does not support: gate rendering on this screen,
+  see-through on the glasses (shown as *not confirmed* until you confirm it in the transparency
+  test), head-relative only, world-locked anchoring not supported.
+* **Run History:** a headline row (runs, top speed, total distance, total time), personal bests
+  with dates, the progress chart, and comparison bars for two runs. Every value comes from
+  recorded GPS points; simulated demo runs are labelled and never counted.
+
+| Home | Run History |
+|---|---|
+| ![Home](docs/images/v6_home.png) | ![Run History](docs/images/v6_history.png) |
+| **Course Creator** | **AR Preview** |
+| ![Course Creator](docs/images/v6_creator_sliders.png) | ![AR Preview](docs/images/v6_ar_controls.png) |
+
+*These pictures come from Robolectric (`UiScreenshotTest`) at a Beam Pro-like 891 × 411 dp
+landscape size. They show the views only. OpenGL content (terrain, gates) is not drawn on the
+JVM. The runs are the app's labelled simulated demo runs, which is why the totals show "--".
+The redesign has not been tried on a Beam Pro or the glasses yet.*
 
 ## Version 5.4.1: OPEN BUG — background not transparent on the Air 2 (not fixed yet)
 

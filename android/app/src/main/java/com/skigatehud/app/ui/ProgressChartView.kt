@@ -18,8 +18,8 @@ class ProgressChartView(context: Context) : View(context) {
 
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Style.DIM; textSize = 11 * d; typeface = Style.CONDENSED }
-    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Style.TEXT; textSize = 12 * d; typeface = Style.CONDENSED }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Style.DIM; textSize = 12 * d; typeface = Style.CONDENSED }
+    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Style.TEXT; textSize = 13 * d; typeface = Style.CONDENSED }
     private val r = RectF()
     private val dateFmt = SimpleDateFormat("d MMM", Locale.getDefault())
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())

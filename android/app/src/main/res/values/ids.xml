@@ -104,4 +104,21 @@
     <item name="btnTtGlAlpha" type="id"/>
     <item name="btnArTransparency" type="id"/>
     <item name="btnSettingsTransparency" type="id"/>
+    <item name="btnHomeSettings" type="id"/>
+    <item name="btnViewMountain" type="id"/>
+    <item name="homeMoreTools" type="id"/>
+    <item name="btnMapZoomIn" type="id"/>
+    <item name="btnMapZoomOut" type="id"/>
+    <item name="btnMapRotateLeft" type="id"/>
+    <item name="btnMapRotateRight" type="id"/>
+    <item name="mapAdvanced" type="id"/>
+    <item name="sliderSpacing" type="id"/>
+    <item name="sliderGateWidth" type="id"/>
+    <item name="sliderLength" type="id"/>
+    <item name="sliderCourseWidth" type="id"/>
+    <item name="historySummary" type="id"/>
+    <item name="arStatusCard" type="id"/>
+    <item name="courseSummaryCard" type="id"/>
+    <item name="mountainElevation" type="id"/>
+    <item name="mountainSlope" type="id"/>
 </resources>

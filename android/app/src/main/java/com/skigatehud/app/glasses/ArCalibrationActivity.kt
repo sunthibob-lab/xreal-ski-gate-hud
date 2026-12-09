@@ -174,9 +174,7 @@ class ArCalibrationActivity : SectionActivity() {
     fun setFullScreen(on: Boolean) {
         fullScreen = on
         panel.visibility = if (on) View.GONE else View.VISIBLE
-        (window.decorView.findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.getChildAt(0)?.let { root ->
-            (root as? LinearLayout)?.getChildAt(0)?.visibility = if (on) View.GONE else View.VISIBLE
-        }
+        setChromeVisible(!on)
         if (on) toast("Tap the pattern to leave full screen.")
     }
 

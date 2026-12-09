@@ -30,13 +30,14 @@ class SettingsActivity : SectionActivity() {
         fun chip(onClick: () -> Unit) = Style.text(ctx, "", 15f, Style.TEXT, Style.MEDIUM).apply {
             gravity = Gravity.CENTER; val p = Style.dp(ctx, 12); setPadding(p, p, p, p); isClickable = true; setOnClickListener { onClick() }
         }
-        fun section(title: String, vararg views: View) = Style.card(ctx, 14).apply {
-            addView(Style.caption(ctx, title))
+        fun section(title: String, vararg views: View) = Style.card(ctx, 16).apply {
+            addView(Style.text(ctx, title, 18f, Style.TEXT, Style.CONDENSED))
             views.forEach { addView(it, lp(8)) }
         }
         val lidarRow = Style.hbox(this).apply {
             id = R.id.settingsLidar
-            background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
+            background = Style.rounded(Style.SURFACE2, 14f, ctx)
+            val p3 = Style.dp(ctx, 3); setPadding(p3, p3, p3, p3)
             BuckHill.Lidar.values().forEach { l ->
                 val c = chip { AppPrefs.setLidar(ctx, l); render() }.apply { text = l.label }
                 lidarChips[l] = c; addView(c, LinearLayout.LayoutParams(0, -2, 1f))
@@ -76,13 +77,14 @@ class SettingsActivity : SectionActivity() {
         val content = Style.vbox(this).apply {
             val p = Style.dp(ctx, 20); setPadding(p, Style.dp(ctx, 16), p, p)
             addView(Style.title(ctx, "Settings"))
+            addView(Style.text(ctx, "Terrain, map data, AR preview and tools", 15f, Style.DIM).apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
             addView(Style.hbox(ctx).apply {
                 gravity = Gravity.TOP
                 addView(left, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 14) })
             }, lp(14))
         }
-        setSectionContent(ScrollView(this).apply { addView(content) })
+        setSectionContent(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) })
         SkiMapRepository.loadCached(this) { render() }
         render()
     }
@@ -90,11 +92,11 @@ class SettingsActivity : SectionActivity() {
     private fun render() {
         for ((l, c) in lidarChips) {
             val on = TerrainRepository.buckHillLidar == l
-            c.background = if (on) Style.rounded(Style.GATE_BLUE, 12f, this) else null
-            c.setTextColor(if (on) Style.TEXT else Style.DIM)
+            c.background = if (on) Style.rounded(Style.BLUE, 11f, this) else null
+            c.setTextColor(if (on) android.graphics.Color.WHITE else Style.DIM)
         }
         stereoChip.text = if (AppPrefs.sideBySide) "Side-by-side 3D: on" else "Side-by-side 3D: off"
-        stereoChip.background = Style.rounded(Style.SURFACE2, 12f, this, Style.STROKE)
+        stereoChip.background = Style.rounded(if (AppPrefs.sideBySide) Style.alpha(Style.BLUE, 60) else Style.SURFACE2, 14f, this, if (AppPrefs.sideBySide) Style.BLUE else null)
         eyeValue.text = String.format(Locale.US, "%.1f m", AppPrefs.eyeHeightM)
         val s = SkiMapRepository.state
         runsText.text = when {

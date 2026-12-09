@@ -15,10 +15,18 @@ import android.widget.TextView
 import com.skigatehud.app.gps.GpsUi
 import com.skigatehud.app.gps.LocationHub
 import com.skigatehud.app.gps.RecordingService
+import com.skigatehud.app.gps.RunIndex
 import com.skigatehud.app.gps.Storage
 import com.skigatehud.app.ui.SectionActivity
 import com.skigatehud.app.ui.Style
 import com.skigatehud.app.ui.Tile
+import com.skigatehud.app.ui.Expandable
+import com.skigatehud.app.ui.iconButton
+import com.skigatehud.app.ui.pill
+import com.skigatehud.app.ui.stat
+import com.skigatehud.core.HudFormat
+import android.graphics.Color
+import android.view.View
 import com.skigatehud.core.geo.CourseProgress
 import com.skigatehud.core.geo.CourseSummary
 import com.skigatehud.core.geo.Geo
@@ -30,8 +38,9 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Home: where am I, is GPS working, which course, how many runs, and two big actions.
- * The device capability check and the older tools are one tap away under "More".
+ * Home: "Ready for the mountain?" — the selected mountain and course with the two main actions
+ * (Create Course, View Mountain), a summary of the recorded runs with recent activity, GPS and
+ * location status, and the older tools one tap away under "More tools".
  */
 class HomeActivity : SectionActivity(), LocationHub.Listener {
     override val section = Section.HOME
@@ -46,78 +55,161 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
     private var courses: List<GeoCourse> = emptyList()
     private var pendingQuickStart = false
 
+    private lateinit var runsCard: LinearLayout
+    private lateinit var recentList: LinearLayout
+    private var overview: RunIndex.Overview? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ctx = this
         val pad = Style.dp(this, 20)
-        hill = Style.text(this, "", 16f, Style.TEXT, Style.MEDIUM).apply {
+
+        // ---- header: greeting, date, settings shortcut ----
+        val dateText = Style.text(this, SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date()), 15f, Style.DIM)
+        val header = Style.hbox(this).apply {
+            addView(Style.vbox(ctx).apply {
+                addView(Style.text(ctx, "Ready for the mountain?", 28f, Style.TEXT, Style.CONDENSED))
+                addView(dateText.apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Style.iconButton(ctx, R.drawable.ic_nav_settings, "Settings") { go(Section.SETTINGS) }.apply { id = R.id.btnHomeSettings })
+        }
+
+        // ---- selected mountain (hero card) ----
+        hill = Style.text(this, "", 24f, Style.TEXT, Style.CONDENSED).apply {
             id = R.id.homeHill
-            setPadding(Style.dp(ctx, 14), Style.dp(ctx, 10), Style.dp(ctx, 14), Style.dp(ctx, 10))
-            background = Style.rounded(Style.SURFACE, 22f, ctx, Style.STROKE)
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
             setOnClickListener { editHill() }
         }
-        val header = Style.hbox(this).apply {
-            addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(Style.title(ctx, "Ski Gate HUD"))
-                addView(Style.text(ctx, "Plan slalom courses on the real hill · preview them on the glasses · review your runs", 14f, Style.DIM).apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(hill, LinearLayout.LayoutParams(-2, -2))
+        courseTile = Tile(this, "Selected course", 20f, R.id.homeCourse)
+        courseTile.view.apply { background = null; setPadding(0, 0, 0, 0) }
+        courseTile.view.setOnClickListener { go(Section.MAP) }
+        val create = Style.button(this, "Create Course", R.drawable.ic_add, Style.Kind.PRIMARY, 64) { go(Section.MAP) }.apply { id = R.id.btnHillMap; maxLines = 1; setPadding(Style.dp(ctx, 12), 0, Style.dp(ctx, 12), 0) }
+        val mountain = Style.button(this, "View Mountain", R.drawable.ic_nav_map, Style.Kind.SECONDARY, 64) { go(Section.MOUNTAIN) }.apply { id = R.id.btnViewMountain; maxLines = 1; setPadding(Style.dp(ctx, 12), 0, Style.dp(ctx, 12), 0) }
+        val hero = Style.heroCard(this).apply {
+            addView(Style.hbox(ctx).apply {
+                addView(Style.caption(ctx, "Selected mountain", Style.alpha(Style.TEXT, 200)), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Style.text(ctx, "Edit", 14f, Style.ACCENT, Style.MEDIUM).apply {
+                    val p = Style.dp(ctx, 6); setPadding(p, p, p, p); setOnClickListener { editHill() }
+                })
+            })
+            addView(hill, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 2) })
+            addView(View(ctx).apply { setBackgroundColor(Style.alpha(Color.WHITE, 26)) },
+                LinearLayout.LayoutParams(-1, Style.dp(ctx, 1)).apply { topMargin = Style.dp(ctx, 12); bottomMargin = Style.dp(ctx, 12) })
+            addView(courseTile.view)
+            addView(Style.hbox(ctx).apply {
+                addView(create, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(mountain, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 10) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
         }
 
-        gpsTile = Tile(this, "GPS", 24f, R.id.homeGps)
-        locTile = Tile(this, "Location", 24f, R.id.homeLocation)
-        courseTile = Tile(this, "Selected course", 24f, R.id.homeCourse)
-        runsTile = Tile(this, "Runs recorded", 24f, R.id.homeRuns)
+        // ---- your runs: summary from the recorded runs + recent activity ----
+        runsTile = Tile(this, "Runs recorded", 30f, R.id.homeRuns)
+        runsTile.view.apply { background = null; setPadding(0, 0, 0, 0) }
+        runsTile.view.setOnClickListener { go(Section.HISTORY) }
+        runsCard = Style.hbox(this)
+        recentList = Style.vbox(this)
+        val runs = Style.card(this, 16).apply {
+            addView(Style.sectionHeader(ctx, "Your runs", "History ›") { go(Section.HISTORY) })
+            addView(runsTile.view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 6) })
+            addView(runsCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 10) })
+            addView(Style.caption(ctx, "Recent activity"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
+            addView(recentList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 4) })
+        }
+
+        val top = Style.hbox(this).apply {
+            gravity = Gravity.TOP
+            addView(hero, LinearLayout.LayoutParams(0, -2, 1.1f))
+            addView(runs, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 14) })
+        }
+
+        // ---- status + more actions ----
+        gpsTile = Tile(this, "GPS", 22f, R.id.homeGps)
+        locTile = Tile(this, "Location", 22f, R.id.homeLocation)
         for (t in listOf(gpsTile, locTile, courseTile)) { t.value.maxLines = 1; t.value.ellipsize = TextUtils.TruncateAt.END; t.note.maxLines = 2 }
         gpsTile.view.setOnClickListener { GpsUi.showDialog(this) }
-        courseTile.view.setOnClickListener { go(Section.COURSE) }
-        runsTile.view.setOnClickListener { go(Section.HISTORY) }
-        val tiles = Style.hbox(this).apply {
+        quick = Style.button(this, "Record a run", R.drawable.ic_play, Style.Kind.SECONDARY, 64) { quickStart() }.apply { id = R.id.btnQuickStart }
+        val ar = Style.button(this, "AR Preview", R.drawable.ic_glasses, Style.Kind.SECONDARY, 64) { go(Section.AR) }
+        val status = Style.hbox(this).apply {
             gravity = Gravity.TOP
-            listOf(gpsTile, locTile, courseTile, runsTile).forEachIndexed { i, t ->
-                addView(t.view, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) marginStart = Style.dp(ctx, 10) })
-            }
+            addView(gpsTile.view, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(locTile.view, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = Style.dp(ctx, 10) })
+            addView(Style.vbox(ctx).apply {
+                addView(quick, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(ar, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = Style.dp(ctx, 8) })
+            }, LinearLayout.LayoutParams(0, -1, 0.9f).apply { marginStart = Style.dp(ctx, 10) })
         }
 
-        quick = Style.button(this, "Quick Start Run", R.drawable.ic_play, Style.Kind.PRIMARY, 72) { quickStart() }.apply { id = R.id.btnQuickStart }
-        val mountain = Style.button(this, "3D Mountain", R.drawable.ic_nav_map, Style.Kind.SECONDARY, 72) { go(Section.MOUNTAIN) }
-        val map = Style.button(this, "Course Creator", R.drawable.ic_nav_creator, Style.Kind.SECONDARY, 72) { go(Section.MAP) }.apply { id = R.id.btnHillMap }
-        val ar = Style.button(this, "AR Preview", R.drawable.ic_glasses, Style.Kind.SECONDARY, 72) { go(Section.AR) }
-        val actions = Style.hbox(this).apply {
-            addView(quick, LinearLayout.LayoutParams(0, -2, 1.2f))
-            listOf(mountain, map, ar).forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 10) }) }
+        fun tool(label: String, id: Int, onClick: () -> Unit) = Style.button(this, label, null, Style.Kind.QUIET, 52) { onClick() }.apply {
+            this.id = id; textSize = 15f
         }
-
-        fun tool(label: String, id: Int, onClick: () -> Unit) = Style.button(this, label, null, Style.Kind.QUIET, 48) { onClick() }.apply {
-            this.id = id; textSize = 14f
-        }
-        val tools = Style.hbox(this).apply {
-            val items = listOf(
-                tool("Gate Editor", R.id.btnCourseSetup) { go(Section.COURSE) },
-                tool("3D course view", R.id.btnCourseView) { startActivity(Intent(ctx, CourseViewActivity::class.java)) },
-                tool("Camera planner", R.id.btnCamera) { startActivity(Intent(ctx, com.skigatehud.app.cam.CameraPlanActivity::class.java)) },
-                tool("Device check", R.id.btnDeviceCheck) { showDeviceCheck() },
-                tool("Glasses see-through test", R.id.btnSeeThroughTest) { startActivity(Intent(ctx, com.skigatehud.app.glasses.SeeThroughTestActivity::class.java)) },
-                // Last and labelled: a fully simulated slalom, not the ski hill.
-                tool("Indoor demo (simulated)", R.id.btnSimulation) { startActivity(Intent(ctx, MainActivity::class.java)) },
-            )
-            items.forEachIndexed { i, b -> addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = Style.dp(ctx, 8) }) }
+        val more = Expandable(this, "More tools", "Gate Editor · 3D course view · camera planner · device check · see-through test · indoor demo", headerId = R.id.homeMoreTools)
+        val items = listOf(
+            tool("Gate Editor", R.id.btnCourseSetup) { go(Section.COURSE) },
+            tool("3D course view", R.id.btnCourseView) { startActivity(Intent(ctx, CourseViewActivity::class.java)) },
+            tool("Camera planner", R.id.btnCamera) { startActivity(Intent(ctx, com.skigatehud.app.cam.CameraPlanActivity::class.java)) },
+            tool("Device check", R.id.btnDeviceCheck) { showDeviceCheck() },
+            tool("Glasses see-through test", R.id.btnSeeThroughTest) { startActivity(Intent(ctx, com.skigatehud.app.glasses.SeeThroughTestActivity::class.java)) },
+            // Last and labelled: a fully simulated slalom, not the ski hill.
+            tool("Indoor demo (simulated)", R.id.btnSimulation) { startActivity(Intent(ctx, MainActivity::class.java)) },
+        )
+        items.chunked(3).forEachIndexed { r, row ->
+            more.body.addView(Style.hbox(ctx).apply {
+                row.forEachIndexed { i, b -> addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = Style.dp(ctx, 8) }) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { if (r > 0) topMargin = Style.dp(ctx, 8) })
         }
 
         val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(pad, Style.dp(ctx, 16), pad, Style.dp(ctx, 12))
+            orientation = LinearLayout.VERTICAL; setPadding(pad, Style.dp(ctx, 16), pad, Style.dp(ctx, 16))
             addView(header)
-            addView(tiles, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 16) })
-            addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
-            addView(Style.caption(this@HomeActivity, "Tools"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = Style.dp(ctx, 14); bottomMargin = Style.dp(ctx, 6) })
-            addView(tools)
+            addView(top, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 16) })
+            addView(Style.sectionHeader(ctx, "Status"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 18) })
+            addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 8) })
+            addView(more.view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
             addView(Style.text(ctx, getString(R.string.v3_footer), 13f, Style.YELLOW).apply { gravity = Gravity.CENTER },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
         }
-        setSectionContent(ScrollView(this).apply { isFillViewport = true; addView(content) })
+        setSectionContent(ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(content) })
         if (!safetyShown) showSafety()
+    }
+
+    /** Summary numbers and the latest runs; real recordings only for the totals and bests. */
+    private fun renderRuns() {
+        val o = overview
+        runsCard.removeAllViews()
+        recentList.removeAllViews()
+        if (o == null) {
+            recentList.addView(Style.text(this, "Loading runs…", 14f, Style.DIM))
+            return
+        }
+        val pb = o.bests
+        fun stat(cap: String, v: String) = Style.stat(this, cap, v, valueSp = 19f)
+        runsCard.addView(stat("Top speed", pb.maxSpeed?.stats?.maxSpeedKmh?.let { String.format(Locale.US, "%.0f km/h", it) } ?: "--"), LinearLayout.LayoutParams(0, -2, 1f))
+        runsCard.addView(stat("Distance", if (o.real.isEmpty()) "--" else Ui.distance(o.totalDistanceM)), LinearLayout.LayoutParams(0, -2, 1f))
+        runsCard.addView(stat("Time", if (o.real.isEmpty()) "--" else HudFormat.time(o.totalSeconds)), LinearLayout.LayoutParams(0, -2, 1f))
+        if (o.runs.size > o.real.size) recentList.addView(Style.text(this, "Totals and top speed count real recordings only; simulated runs are left out.", 13f, Style.DIM).apply {
+            setPadding(0, 0, 0, Style.dp(context, 4))
+        })
+        if (o.runs.isEmpty()) {
+            recentList.addView(Style.text(this, "No runs yet. Use “Record a run” below, or import a GPX file in Run History.", 14f, Style.DIM))
+            return
+        }
+        val fmt = SimpleDateFormat("EEE d MMM · HH:mm", Locale.getDefault())
+        for (r in o.runs.take(3)) {
+            val s = r.stats
+            recentList.addView(Style.hbox(this).apply {
+                val p = Style.dp(context, 8); setPadding(0, p, 0, p)
+                isClickable = true
+                setOnClickListener { startActivity(Intent(context, RunDetailActivity::class.java).putExtra(RunDetailActivity.EXTRA_FILE, r.id)) }
+                addView(Style.text(context, fmt.format(Date(r.startTimeMs)), 15f, Style.TEXT, Style.MEDIUM).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, -2, 1.3f))
+                addView(Style.text(context, HudFormat.time(s.durationSeconds), 15f, Style.DIM), LinearLayout.LayoutParams(0, -2, 0.7f))
+                addView(Style.text(context, s.maxSpeedKmh?.let { String.format(Locale.US, "%.0f km/h", it) } ?: "--", 15f, Style.DIM), LinearLayout.LayoutParams(0, -2, 0.8f))
+                when {
+                    o.isDemo(r) -> addView(Style.pill(context, "SIMULATED", Style.YELLOW))
+                    s.lowConfidence -> addView(Style.pill(context, "LOW GPS", Style.RED))
+                }
+            })
+        }
+        if (o.unreadable > 0) recentList.addView(Style.text(this, "${o.unreadable} file(s) could not be read.", 13f, Style.RED))
     }
 
     override fun onResume() {
@@ -127,6 +219,8 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         LocationHub.addListener(this)
         if (LocationHub.hasPermission(this)) LocationHub.acquire(this, this)
         render()
+        RunIndex.load(this) { o -> if (!isDestroyed) { overview = o; renderRuns() } }
+        renderRuns()
     }
 
     override fun onPause() {
@@ -164,7 +258,13 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
     private fun render() {
         refreshRail()
         val h = currentHill()
-        hill.text = if (h != null) "Hill: ${h.first}  ·  ${h.second}" else "Ski hill not set · tap to set"
+        hill.text = if (h != null) android.text.SpannableStringBuilder(h.first).apply {
+            val st = length
+            append("\n").append(h.second)
+            setSpan(android.text.style.RelativeSizeSpan(0.6f), st, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(Style.DIM), st, length, 0)
+            setSpan(android.text.style.TypefaceSpan("sans-serif"), st, length, 0)
+        } else "Ski hill not set · tap to set"
         hill.setTextColor(if (h != null) Style.TEXT else Style.DIM)
 
         // GPS: the diagnosis names the cause instead of a generic "no signal".
@@ -207,7 +307,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         runsTile.set(n.toString(), if (n == 1) "run" else "runs", last ?: "No runs yet", Style.Level.NEUTRAL)
 
         val st = LocationHub.recorder.state
-        quick.text = if (st == RecordingState.RECORDING || st == RecordingState.PAUSED) "Back to live run" else "Quick Start Run"
+        quick.text = if (st == RecordingState.RECORDING || st == RecordingState.PAUSED) "Back to live run" else "Record a run"
     }
 
     /** Starts recording straight away (GPS joins as soon as it has a position) and opens Live Run. */

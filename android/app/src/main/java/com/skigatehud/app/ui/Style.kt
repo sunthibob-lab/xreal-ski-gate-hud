@@ -16,26 +16,35 @@ import android.widget.TextView
 import com.skigatehud.core.gps.GpsLevel
 
 /**
- * The v3 design system: one dark palette, one type scale, a few components. Everything is
- * built in code so the screens stay consistent and need no XML layouts.
+ * The v6 design system: a deep-navy "night on the mountain" palette, one type scale and a set of
+ * reusable components (cards, buttons, stat tiles, sliders, expandable sections, segmented
+ * controls, a bottom navigation bar in [SectionActivity]). Everything is built in code so the
+ * screens stay consistent and need no XML layouts.
  *
- * One race palette, used the same way everywhere:
- *  red and blue = the gate colours (and red also "unavailable"), green = working / measured,
- *  amber = limited accuracy or an estimate (its only use), greys for everything else.
+ * Colours are used the same way everywhere:
+ *  blue = the app's accent and primary actions; red and blue = the gate colours (red also
+ *  "unavailable"); green = working / measured; amber = limited accuracy or an estimate
+ *  (its only use); navy greys for everything else.
  */
 object Style {
-    val BG = Color.parseColor("#0B0E11")
-    val SURFACE = Color.parseColor("#161B21")
-    val SURFACE2 = Color.parseColor("#1F262E")
-    val STROKE = Color.parseColor("#2A333C")
-    val TEXT = Color.parseColor("#F4F6F8")
-    val DIM = Color.parseColor("#9AA5AF")
-    val FAINT = Color.parseColor("#5D6872")
+    val BG = Color.parseColor("#0A1322")
+    val SURFACE = Color.parseColor("#13203A")
+    val SURFACE2 = Color.parseColor("#1B2B4A")
+    val STROKE = Color.parseColor("#26395C")
+    /** The bottom bar and other chrome: a shade darker than the page. */
+    val CHROME = Color.parseColor("#081020")
+    val TEXT = Color.parseColor("#F5F8FC")
+    val DIM = Color.parseColor("#A7B4C8")
+    val FAINT = Color.parseColor("#66779A")
     val GREEN = Color.parseColor("#2FD38A")
     /** Amber: "limited" / "estimate" only. */
     val YELLOW = Color.parseColor("#FFB020")
-    val RED = Color.parseColor("#FF3B30")
-    val BLUE = Color.parseColor("#2F7BFF")
+    val RED = Color.parseColor("#FF4155")
+    val BLUE = Color.parseColor("#3D8BFF")
+    /** The darker end of the blue gradient on primary buttons. */
+    val BLUE_DEEP = Color.parseColor("#1F5FE0")
+    /** Accent used for the selected tab, links and highlighted values. */
+    val ACCENT = BLUE
     val GATE_RED = RED
     val GATE_BLUE = BLUE
     /** Selected-tab accents, alternating like gates down the rail. */
@@ -71,15 +80,43 @@ object Style {
         if (strokeColor != null) setStroke(dp(ctx, strokeDp), strokeColor)
     }
 
+    /** A rounded shape with a subtle top-to-bottom (or diagonal) gradient. */
+    fun gradient(top: Int, bottom: Int, radiusDp: Float, ctx: Context, strokeColor: Int? = null,
+                 orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM) =
+        GradientDrawable(orientation, intArrayOf(top, bottom)).apply {
+            cornerRadius = dp(ctx, radiusDp).toFloat()
+            if (strokeColor != null) setStroke(dp(ctx, 1f), strokeColor)
+        }
+
+    /** [c] with alpha [a] (0–255). */
+    fun alpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
+
+    /** Card background: a faint lift at the top, a hairline edge. */
+    fun cardBackground(ctx: Context, color: Int = SURFACE) =
+        gradient(blend(color, Color.WHITE, 0.035f), color, 18f, ctx, alpha(STROKE, 170))
+
+    fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
+
     // ---- text ----
 
     fun text(ctx: Context, s: CharSequence = "", sp: Float = 16f, color: Int = TEXT, face: Typeface = Typeface.DEFAULT): TextView =
         TextView(ctx).apply { text = s; textSize = sp; setTextColor(color); typeface = face; includeFontPadding = false }
 
-    fun title(ctx: Context, s: CharSequence) = text(ctx, s, 26f, TEXT, CONDENSED).apply { letterSpacing = 0.02f }
+    fun title(ctx: Context, s: CharSequence) = text(ctx, s, 26f, TEXT, CONDENSED).apply { letterSpacing = 0.01f }
 
     /** Small upper-case caption above a value. */
-    fun caption(ctx: Context, s: CharSequence, color: Int = DIM) = text(ctx, s.toString().uppercase(), 12f, color, CONDENSED).apply { letterSpacing = 0.12f }
+    fun caption(ctx: Context, s: CharSequence, color: Int = DIM) = text(ctx, s.toString().uppercase(), 12.5f, color, CONDENSED).apply { letterSpacing = 0.1f }
+
+    /** A section heading with an optional action on the right ("See all ›"). */
+    fun sectionHeader(ctx: Context, s: CharSequence, action: String? = null, onAction: (() -> Unit)? = null): LinearLayout = hbox(ctx).apply {
+        addView(text(ctx, s, 18f, TEXT, CONDENSED), LinearLayout.LayoutParams(0, -2, 1f))
+        if (action != null) addView(text(ctx, action, 15f, ACCENT, MEDIUM).apply {
+            val p = dp(ctx, 8); setPadding(p, p, p, p); isClickable = true; setOnClickListener { onAction?.invoke() }
+        })
+    }
 
     /** Big number (speed, time…). */
     fun number(ctx: Context, sp: Float, color: Int = TEXT) = text(ctx, "--", sp, color, CONDENSED)
@@ -88,9 +125,17 @@ object Style {
 
     fun card(ctx: Context, padDp: Int = 14, color: Int = SURFACE): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(color, 16f, ctx, STROKE)
+        background = cardBackground(ctx, color)
         val p = dp(ctx, padDp); setPadding(p, p, p, p)
     }
+
+    /** A feature card with a coloured diagonal gradient (the selected mountain on Home). */
+    fun heroCard(ctx: Context, from: Int = Color.parseColor("#1D3A6E"), to: Int = Color.parseColor("#101C33"), padDp: Int = 18): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradient(from, to, 22f, ctx, alpha(BLUE, 70), GradientDrawable.Orientation.TL_BR)
+            val p = dp(ctx, padDp); setPadding(p, p, p, p)
+        }
 
     fun vbox(ctx: Context) = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     fun hbox(ctx: Context) = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -128,21 +173,26 @@ object Style {
             letterSpacing = 0.03f; stateListAnimator = null
             minHeight = dp(ctx, heightDp); minimumHeight = dp(ctx, heightDp)
             val (bg, fg) = when (kind) {
-                Kind.PRIMARY -> GREEN to Color.parseColor("#06140E")
+                Kind.PRIMARY -> BLUE to Color.WHITE
                 Kind.DANGER -> RED to Color.WHITE
                 Kind.SECONDARY -> SURFACE2 to TEXT
                 Kind.QUIET -> SURFACE to DIM
             }
             setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(FAINT, fg)))
-            val normal = rounded(bg, 14f, ctx, if (kind == Kind.SECONDARY || kind == Kind.QUIET) STROKE else null)
-            val disabled = rounded(SURFACE, 14f, ctx, STROKE)
-            val focused = rounded(bg, 14f, ctx, TEXT, 2f)
+            val r = 16f
+            val normal = when (kind) {
+                Kind.PRIMARY -> gradient(BLUE, BLUE_DEEP, r, ctx, null, GradientDrawable.Orientation.TL_BR)
+                Kind.DANGER -> gradient(RED, blend(RED, Color.BLACK, 0.2f), r, ctx, null, GradientDrawable.Orientation.TL_BR)
+                else -> gradient(blend(bg, Color.WHITE, 0.03f), bg, r, ctx, alpha(STROKE, 200))
+            }
+            val disabled = rounded(SURFACE, r, ctx, alpha(STROKE, 140))
+            val focused = rounded(bg, r, ctx, TEXT, 2f)
             val states = StateListDrawable().apply {
                 addState(intArrayOf(-android.R.attr.state_enabled), disabled)
                 addState(intArrayOf(android.R.attr.state_focused), focused)
                 addState(intArrayOf(), normal)
             }
-            background = RippleDrawable(ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), states, null)
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), states, null)
             val ph = dp(ctx, 16); setPadding(ph, 0, ph, 0)
             if (icon != null) {
                 val d = ctx.getDrawable(icon)!!.mutate()
@@ -169,7 +219,7 @@ class Tile(ctx: Context, caption: String, valueSp: Float = 34f, id: Int = View.N
     val caption: TextView = Style.caption(ctx, caption)
     val value: TextView = Style.number(ctx, valueSp).apply { if (id != View.NO_ID) this.id = id }
     val unit: TextView = Style.text(ctx, "", 15f, Style.DIM, Style.CONDENSED)
-    val note: TextView = Style.text(ctx, "", 12f, Style.DIM)
+    val note: TextView = Style.text(ctx, "", 13f, Style.DIM)
 
     init {
         view.addView(this.caption)

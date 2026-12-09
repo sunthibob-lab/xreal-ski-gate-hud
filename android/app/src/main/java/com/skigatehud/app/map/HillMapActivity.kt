@@ -32,6 +32,9 @@ import com.skigatehud.app.gps.Storage
 import com.skigatehud.app.terrain.TerrainState
 import com.skigatehud.app.ui.SectionActivity
 import com.skigatehud.app.ui.Style
+import com.skigatehud.app.ui.Expandable
+import com.skigatehud.app.ui.LabeledSlider
+import com.skigatehud.app.ui.iconButton
 import com.skigatehud.core.CameraPose
 import com.skigatehud.core.GateColor
 import com.skigatehud.core.SceneFrame
@@ -182,12 +185,20 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     var orbit = false; private set
     private var lastTouchMs = 0L
     private lateinit var panelScroll: ScrollView
+    private lateinit var saveBar: LinearLayout
+    private lateinit var sliderSpacing: LabeledSlider
+    private lateinit var sliderCount: LabeledSlider
+    private lateinit var sliderGateWidth: LabeledSlider
+    private lateinit var sliderLength: LabeledSlider
+    private lateinit var sliderCourseWidth: LabeledSlider
     private var editPanel: View? = null
     private lateinit var previewPanel: LinearLayout
     private lateinit var previewText: TextView
     private lateinit var previewTable: TextView
     private lateinit var orbitChip: TextView
     private lateinit var probeText: TextView
+    private lateinit var elevCard: TextView
+    private lateinit var slopeCard: TextView
     private lateinit var layerChip: TextView
     private lateinit var contourChip: TextView
     private lateinit var runList: LinearLayout
@@ -529,7 +540,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         }
         fun glass(tv: TextView, alpha: Int = 205) = tv.apply {
             val p = Style.dp(ctx, 10); setPadding(p, p / 2, p, p / 2)
-            background = Style.rounded(Color.argb(alpha, 11, 14, 17), 12f, ctx, Style.STROKE)
+            background = Style.rounded(Color.argb(alpha, 10, 19, 34), 14f, ctx, Style.alpha(Style.STROKE, 200))
         }
         hintText = glass(Style.text(this, "", 15f, Style.TEXT, Style.MEDIUM))
         gpsText = glass(Style.text(this, "", 13f, Style.DIM)).apply { maxWidth = Style.dp(ctx, 380); setOnClickListener { com.skigatehud.app.gps.GpsUi.showDialog(this@HillMapActivity) } }
@@ -543,6 +554,14 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             listOf(chip("Top") { topView() }, chip("Fall line") { fallLineView() }, chip("Course") { courseView() }, reset)
                 .forEachIndexed { i, c -> addView(c, LinearLayout.LayoutParams(-2, -2).apply { if (i > 0) marginStart = Style.dp(ctx, 6) }) }
         }
+        // Zoom and rotate: big round buttons on the map (the same as pinch and twist).
+        val controls = Style.vbox(this).apply {
+            fun gap() = LinearLayout.LayoutParams(Style.dp(ctx, 48), Style.dp(ctx, 48)).apply { topMargin = Style.dp(ctx, 8) }
+            addView(Style.iconButton(ctx, R.drawable.ic_zoom_in, "Zoom in") { zoomBy(0.75) }.apply { id = R.id.btnMapZoomIn })
+            addView(Style.iconButton(ctx, R.drawable.ic_zoom_out, "Zoom out") { zoomBy(1.33) }.apply { id = R.id.btnMapZoomOut }, gap())
+            addView(Style.iconButton(ctx, R.drawable.ic_rotate_left, "Rotate left") { rotateBy(-20.0) }.apply { id = R.id.btnMapRotateLeft }, gap())
+            addView(Style.iconButton(ctx, R.drawable.ic_rotate_right, "Rotate right") { rotateBy(20.0) }.apply { id = R.id.btnMapRotateRight }, gap())
+        }
         val scene = FrameLayout(this).apply {
             addView(glView, FrameLayout.LayoutParams(-1, -1))
             addView(overlayView, FrameLayout.LayoutParams(-1, -1))
@@ -550,6 +569,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             addView(gpsText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(Style.dp(ctx, 76), Style.dp(ctx, 62), Style.dp(ctx, 10), 0) })
             addView(hintText, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(Style.dp(ctx, 10), 0, Style.dp(ctx, 10), Style.dp(ctx, 46)) })
             addView(dataText, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, Style.dp(ctx, 8), Style.dp(ctx, 8)) })
+            addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = Style.dp(ctx, 12) })
             addView(lockOverlay, FrameLayout.LayoutParams(-1, -1))
         }
 
@@ -596,66 +616,85 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         btnGateKind = small("Real gate / plan", Style.Kind.QUIET) { toggleSelectedKind() }.apply { id = R.id.btnGateKind }
         tapKindChip = toggle("") { tapAddsPhysical = !tapAddsPhysical; refresh() }
 
-        val panel = Style.vbox(this).apply {
-            val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
-            addView(Style.caption(ctx, "${BuckHill.NAME} · ${BuckHill.PLACE}", Style.GREEN))
-            addView(nameText, lp(4))
-            addView(Style.caption(ctx, "1 · Start and finish"), lp(14))
-            addView(pair(btnStart, btnFinish), lp(6))
-            addView(directionText, lp(4))
-            addView(small("Swap direction ⇅", Style.Kind.QUIET) { swapDirection() }, lp(6))
-            addView(Style.caption(ctx, "2 · Settings"), lp(14))
-            addView(Style.caption(ctx, "Difficulty preset"), lp(6))
-            addView(Style.hbox(ctx).apply {
-                background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
-                id = R.id.btnDifficulty
-                (CourseGenerator.Difficulty.values().toList<CourseGenerator.Difficulty?>() + null).forEach { d ->
-                    val chip = toggle(when (d) { null -> "Custom"; CourseGenerator.Difficulty.GIANT_SLALOM -> "GS"; else -> d.label }) { applyDifficulty(d) }
-                        .apply { textSize = 13f; setPadding(Style.dp(ctx, 2), Style.dp(ctx, 8), Style.dp(ctx, 2), Style.dp(ctx, 8)) }
-                    diffChips[d] = chip
-                    addView(chip, LinearLayout.LayoutParams(0, -2, 1f))
-                }
-            }, lp(4))
-            addView(Style.hbox(ctx).apply {
-                background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
-                addView(modeCount, LinearLayout.LayoutParams(0, -2, 1f)); addView(modeSpacing, LinearLayout.LayoutParams(0, -2, 1f))
-            }, lp(6))
-            addView(countLabel, lp(8))
-            addView(stepper({ stepCount(-1) }, countValue, { stepCount(1) }), lp(4))
-            addView(countNote, lp(2))
-            addView(Style.caption(ctx, "Course width (gate offset)"), lp(8))
-            addView(stepper({ stepWidth(-2.0) }, widthValue, { stepWidth(2.0) }), lp(4))
-            addView(Style.caption(ctx, "Gate width (between poles)"), lp(8))
-            addView(stepper({ stepGateWidth(-0.5) }, gateWidthValue, { stepGateWidth(0.5) }), lp(4))
-            addView(Style.caption(ctx, "Course length"), lp(8))
-            addView(stepper({ stepLength(-1) }, lengthValue, { stepLength(1) }), lp(4))
-            addView(pair(colorChip, sideChip), lp(8))
-            addView(followChip, lp(6))
-            addView(btnGenerate, lp(10))
-            addView(Style.caption(ctx, "3 · Course"), lp(14))
-            addView(Style.card(ctx, 10).apply { addView(statsText) }, lp(6))
-            addView(checkText, lp(6))
-            addView(warnText, lp(6))
-            addView(pair(btnAddGate, btnDelete), lp(6))
-            addView(tapKindChip, lp(6))
-            addView(Style.caption(ctx, "Real gates on the slope"), lp(12))
-            addView(Style.text(ctx, getString(R.string.survey_explain, GateSurveyor.MIN_SAMPLES), 12f, Style.DIM), lp(4))
-            addView(btnSurvey, lp(6))
+        // Sliders: the same settings as the steppers (which stay for the tests and keyboard use).
+        sliderSpacing = LabeledSlider(this, "Gate spacing", CourseGenerator.MIN_SPACING_M, CourseGenerator.MAX_SPACING_M, 1.0,
+            { String.format(Locale.US, "%.0f m", it) }) { setSpacing(it) }.apply { view.id = R.id.sliderSpacing }
+        sliderCount = LabeledSlider(this, "Number of gates", CourseGenerator.MIN_GATES.toDouble(), GeoCourse.MAX_GATES.toDouble(), 1.0,
+            { "${it.toInt()}" }) { setGateCount(it.toInt()) }
+        sliderGateWidth = LabeledSlider(this, "Gate width (between poles)", 2.0, 8.0, 0.5,
+            { String.format(Locale.US, "%.1f m", it) }) { setGateWidth(it) }.apply { view.id = R.id.sliderGateWidth }
+        sliderLength = LabeledSlider(this, "Course length", MIN_LENGTH_M, MAX_SLIDER_LENGTH_M, LENGTH_STEP_M,
+            { String.format(Locale.US, "%.0f m", it) }) { setLength(it) }.apply { view.id = R.id.sliderLength }
+        sliderCourseWidth = LabeledSlider(this, "Course width (gate offset)", 0.0, 30.0, 1.0,
+            { String.format(Locale.US, "%.0f m", it) }) { setCourseWidth(it) }.apply { view.id = R.id.sliderCourseWidth }
+        fun group(title: String, vararg views: View) = Style.card(ctx, 14).apply {
+            addView(Style.text(ctx, title, 17f, Style.TEXT, Style.CONDENSED))
+            views.forEach { addView(it, lp(10)) }
+        }
+        val advanced = Expandable(ctx, "Advanced Options", "Course width · gate colour and side · runs · real gates · map data", headerId = R.id.mapAdvanced)
+        advanced.body.apply {
+            addView(sliderCourseWidth.view, lp(2))
+            addView(pair(colorChip, sideChip), lp(10))
+            addView(followChip, lp(8))
+            addView(tapKindChip, lp(8))
+            addView(Style.caption(ctx, "Real gates on the slope"), lp(16))
+            addView(Style.text(ctx, getString(R.string.survey_explain, GateSurveyor.MIN_SAMPLES), 13f, Style.DIM), lp(4))
+            addView(btnSurvey, lp(8))
             addView(pair(btnResurvey, btnGateKind), lp(6))
             addView(surveyText, lp(6))
-            addView(Style.text(ctx, "✓ verified on site · ≈ surveyed, low accuracy · ~ estimated on map · ○ planned", 12f, Style.DIM), lp(6))
-            addView(gateList, lp(6))
-            addView(Style.caption(ctx, "4 · Save"), lp(14))
-            addView(Style.button(ctx, "Preview & save", null, Style.Kind.PRIMARY, 52) { openPreview() }.apply { id = R.id.btnMapSave }, lp(6))
-            addView(pair(small("Saved courses") { savedDialog() }, small("New") { newCourse() }), lp(6))
-            addView(Style.caption(ctx, "Preview"), lp(14))
-            addView(small("AR preview for the glasses") { openArPreview() }, lp(6))
-            addView(small("Camera preview (approximate)") { openCameraPreview() }, lp(6))
-            addView(small("Open in Gate Editor", Style.Kind.QUIET) { openInEditor() }, lp(6))
-            addView(Style.caption(ctx, "Map data"), lp(14))
+            addView(Style.caption(ctx, "Map data"), lp(16))
             addView(runsText, lp(4))
-            addView(pair(small("Download runs", Style.Kind.QUIET) { downloadSkiMap() }.apply { id = R.id.btnMapDownload }, small("Sources", Style.Kind.QUIET) { showSources() }), lp(6))
-            addView(Style.text(ctx, getString(R.string.map_disclaimer), 12f, Style.YELLOW), lp(12))
+            addView(pair(small("Download runs", Style.Kind.QUIET) { downloadSkiMap() }.apply { id = R.id.btnMapDownload }, small("Sources", Style.Kind.QUIET) { showSources() }), lp(8))
+            addView(Style.caption(ctx, "Other views"), lp(16))
+            addView(small("Camera preview (approximate)", Style.Kind.QUIET) { openCameraPreview() }, lp(6))
+            addView(small("Open in Gate Editor", Style.Kind.QUIET) { openInEditor() }, lp(6))
+        }
+
+        val panel = Style.vbox(this).apply {
+            val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
+            addView(Style.caption(ctx, "${BuckHill.NAME} · ${BuckHill.PLACE}", Style.ACCENT))
+            addView(nameText, lp(4))
+            addView(group("Start and finish",
+                pair(btnStart, btnFinish), directionText,
+                small("Swap direction ⇅", Style.Kind.QUIET) { swapDirection() }), lp(14))
+            addView(group("Course",
+                Style.caption(ctx, "Difficulty preset"),
+                Style.hbox(ctx).apply {
+                    background = Style.rounded(Style.SURFACE2, 14f, ctx)
+                    val p3 = Style.dp(ctx, 3); setPadding(p3, p3, p3, p3)
+                    id = R.id.btnDifficulty
+                    (CourseGenerator.Difficulty.values().toList<CourseGenerator.Difficulty?>() + null).forEach { d ->
+                        val chip = toggle(when (d) { null -> "Custom"; CourseGenerator.Difficulty.GIANT_SLALOM -> "GS"; else -> d.label }) { applyDifficulty(d) }
+                            .apply {
+                                textSize = 13.5f; maxLines = 1; setPadding(Style.dp(ctx, 1), Style.dp(ctx, 9), Style.dp(ctx, 1), Style.dp(ctx, 9))
+                                setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                            }
+                        diffChips[d] = chip
+                        addView(chip, LinearLayout.LayoutParams(0, -2, 1f))
+                    }
+                },
+                Style.hbox(ctx).apply {
+                    background = Style.rounded(Style.SURFACE2, 14f, ctx)
+                    val p3 = Style.dp(ctx, 3); setPadding(p3, p3, p3, p3)
+                    addView(modeCount, LinearLayout.LayoutParams(0, -2, 1f)); addView(modeSpacing, LinearLayout.LayoutParams(0, -2, 1f))
+                },
+                sliderSpacing.view, sliderCount.view, sliderGateWidth.view, sliderLength.view,
+                btnGenerate), lp(12))
+            addView(advanced.view, lp(12))
+            addView(group("Course summary",
+                statsText, checkText, warnText,
+                pair(btnAddGate, btnDelete),
+                Style.text(ctx, "✓ verified on site · ≈ surveyed, low accuracy · ~ estimated on map · ○ planned", 12.5f, Style.DIM),
+                gateList).apply { id = R.id.courseSummaryCard }, lp(12))
+            addView(group("Saved courses and preview",
+                pair(small("Saved courses") { savedDialog() }, small("New") { newCourse() }),
+                small("AR preview for the glasses") { openArPreview() }), lp(12))
+            addView(Style.text(ctx, getString(R.string.map_disclaimer), 12.5f, Style.YELLOW), lp(12))
+        }
+        saveBar = Style.vbox(this).apply {
+            val p = Style.dp(ctx, 10); setPadding(Style.dp(ctx, 14), p, Style.dp(ctx, 14), p)
+            background = Style.gradient(Style.SURFACE, Style.SURFACE2, 0f, ctx)
+            addView(Style.button(ctx, "Save Course", null, Style.Kind.PRIMARY, 54) { openPreview() }.apply { id = R.id.btnMapSave })
         }
         previewText = Style.text(this, "", 14f, Style.TEXT).apply { setLineSpacing(Style.dp(ctx, 2).toFloat(), 1f) }
         previewTable = Style.text(this, "", 12f, Style.TEXT, android.graphics.Typeface.MONOSPACE).apply { id = R.id.previewTable; setLineSpacing(Style.dp(ctx, 3).toFloat(), 1f) }
@@ -681,11 +720,16 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         }
         val chosen = if (explore) explorePanel() else panel
         editPanel = chosen
-        panelScroll = ScrollView(ctx).apply { setBackgroundColor(Style.SURFACE); addView(chosen) }
+        panelScroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(chosen) }
+        if (explore) saveBar.visibility = View.GONE
         setSectionContent(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(scene, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(panelScroll, LinearLayout.LayoutParams(Style.dp(ctx, 290), -1))
+            addView(Style.vbox(ctx).apply {
+                background = Style.gradient(Style.blend(Style.BG, Style.SURFACE, 0.6f), Style.BG, 0f, ctx)
+                addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(saveBar, LinearLayout.LayoutParams(-1, -2))
+            }, LinearLayout.LayoutParams(Style.dp(ctx, if (explore) 300 else 320), -1))
         })
     }
 
@@ -703,16 +747,22 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         probeText = Style.text(this, "Tap anywhere on the hill to read its real coordinates, elevation and slope.", 14f, Style.TEXT).apply {
             id = R.id.probeText; setLineSpacing(Style.dp(ctx, 2).toFloat(), 1f)
         }
+        elevCard = Style.text(this, "--", 24f, Style.FAINT, Style.CONDENSED).apply { id = R.id.mountainElevation; setPadding(0, Style.dp(ctx, 6), 0, 0) }
+        slopeCard = Style.text(this, "--", 24f, Style.FAINT, Style.CONDENSED).apply { id = R.id.mountainSlope; setPadding(0, Style.dp(ctx, 6), 0, 0) }
         layerChip = chip { toggleSkiMap() }
         contourChip = chip { toggleContours() }
         runList = Style.vbox(this)
         return Style.vbox(this).apply {
             val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
-            addView(Style.caption(ctx, "${BuckHill.NAME} · ${BuckHill.PLACE}", Style.GATE_BLUE))
-            addView(Style.text(ctx, "3D Mountain", 24f, Style.TEXT, Style.CONDENSED), lp(4))
-            addView(Style.text(ctx, "Real lidar terrain. 1 finger pans · 2 fingers zoom, twist to rotate, slide up/down to tilt.", 13f, Style.DIM), lp(4))
-            addView(Style.caption(ctx, "Spot"), lp(14))
-            addView(Style.card(ctx, 10).apply { addView(probeText) }, lp(6))
+            addView(Style.caption(ctx, "${BuckHill.NAME} · ${BuckHill.PLACE}", Style.ACCENT))
+            addView(Style.text(ctx, "3D Mountain", 26f, Style.TEXT, Style.CONDENSED), lp(4))
+            addView(Style.text(ctx, "Real lidar terrain. Drag to pan · pinch to zoom · twist to rotate · or use the round buttons.", 13f, Style.DIM), lp(4))
+            addView(Style.hbox(ctx).apply {
+                addView(Style.card(ctx, 12).apply { addView(Style.caption(ctx, "Elevation")); addView(elevCard) }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Style.card(ctx, 12).apply { addView(Style.caption(ctx, "Slope")); addView(slopeCard) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 8) })
+            }, lp(14))
+            addView(Style.caption(ctx, "Selected spot"), lp(14))
+            addView(Style.card(ctx, 12).apply { addView(probeText) }, lp(6))
             addView(Style.hbox(ctx).apply {
                 addView(small("Use as start", Style.Kind.PRIMARY) { useProbeAs(true) }.apply { id = R.id.btnUseAsStart }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(small("Use as finish") { useProbeAs(false) }.apply { id = R.id.btnUseAsFinish }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
@@ -759,6 +809,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         previewing = true; orbit = true
         courseView()
         panelScroll.removeAllViews(); panelScroll.addView(previewPanel); panelScroll.scrollTo(0, 0)
+        saveBar.visibility = View.GONE
         refresh()
     }
 
@@ -812,6 +863,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         if (!previewing) return
         previewing = false; orbit = false
         panelScroll.removeAllViews(); editPanel?.let { panelScroll.addView(it) }
+        if (!explore) saveBar.visibility = View.VISIBLE
         refresh()
     }
 
@@ -857,6 +909,29 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     fun applyDifficulty(d: CourseGenerator.Difficulty?) {
         difficulty = d
         if (d != null) { bySpacing = true; spacingSetting = d.spacingM; settings = settings.copy(courseWidthM = d.courseWidthM) }
+        regenerateIfBuilt()
+    }
+
+    /** Slider setters: the same rules as the +/− steps. */
+    fun setSpacing(m: Double) {
+        difficulty = null
+        spacingSetting = m.coerceIn(CourseGenerator.MIN_SPACING_M, CourseGenerator.MAX_SPACING_M)
+        regenerateIfBuilt()
+    }
+
+    fun setGateCount(n: Int) {
+        settings = settings.copy(gateCount = n.coerceIn(CourseGenerator.MIN_GATES, GeoCourse.MAX_GATES))
+        regenerateIfBuilt()
+    }
+
+    fun setGateWidth(w: Double) = stepGateWidth(w - settings.gateWidthM)
+
+    fun setCourseWidth(w: Double) { difficulty = null; settings = settings.copy(courseWidthM = w.coerceIn(0.0, 30.0)); regenerateIfBuilt() }
+
+    /** A length at or past the full start-to-finish line means "use the full line". */
+    fun setLength(m: Double) {
+        val full = route.takeIf { it.size >= 2 }?.let { Polyline.length(it) }
+        lengthTarget = if ((full != null && m >= full) || m >= MAX_SLIDER_LENGTH_M) null else m.coerceAtLeast(MIN_LENGTH_M)
         regenerateIfBuilt()
     }
 
@@ -938,6 +1013,17 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             countNote.text = len?.let { String.format(Locale.US, "≈ %.0f m apart", CourseGenerator.spacingFor(it, settings.gateCount ?: 12)) } ?: ""
         }
         widthValue.text = String.format(Locale.US, "%.0f m", settings.courseWidthM)
+        if (::sliderSpacing.isInitialized) {
+            sliderSpacing.view.visibility = if (bySpacing) View.VISIBLE else View.GONE
+            sliderCount.view.visibility = if (bySpacing) View.GONE else View.VISIBLE
+            sliderSpacing.set(spacingSetting); sliderSpacing.setNote(if (bySpacing) countNote.text.toString() else null)
+            sliderCount.set((settings.gateCount ?: 12).toDouble()); sliderCount.setNote(if (!bySpacing) countNote.text.toString() else null)
+            sliderGateWidth.set(settings.gateWidthM)
+            sliderCourseWidth.set(settings.courseWidthM)
+            sliderLength.set(lengthTarget ?: (fullLen ?: MAX_SLIDER_LENGTH_M), lengthValue.text.toString())
+            sliderLength.setEnabled(route.size >= 2)
+            sliderLength.setNote(if (route.size < 2) "Set start and finish first." else null)
+        }
         colorChip.text = if (settings.firstBlue) "Gate 1: blue ●" else "Gate 1: red ●"
         colorChip.setTextColor(if (settings.firstBlue) Style.GATE_BLUE else Style.GATE_RED)
         colorChip.background = Style.rounded(Style.SURFACE2, 12f, this, Style.STROKE)
@@ -950,6 +1036,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         followChip.background = Style.rounded(Style.SURFACE2, 12f, this, Style.STROKE)
         btnGenerate.isEnabled = s != null && f != null
         btnGenerate.text = if (routing) "Finding the line…" else if (course.gates.isEmpty()) "Generate course" else "Regenerate"
+        if (!explore && ::saveBar.isInitialized) saveBar.getChildAt(0).isEnabled = course.gates.isNotEmpty()
 
         val n = course.gates.size
         statsText.text = if (n == 0 && route.isEmpty()) "No course yet." else buildString {
@@ -1009,18 +1096,24 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun refreshExplore() {
         if (!::probeText.isInitialized) return
         probe?.let { probeText.text = probeDescription(it) }
+        val el = probe?.let { elevationAt(it) }
+        val sl = probe?.let { e -> terrain.ground?.slopeDegAt(e) }
+        elevCard.text = el?.let { String.format(Locale.US, "%.1f m", it) } ?: "--"
+        elevCard.setTextColor(if (el == null) Style.FAINT else Style.TEXT)
+        slopeCard.text = sl?.let { String.format(Locale.US, "%.0f°", it) } ?: "--"
+        slopeCard.setTextColor(if (sl == null) Style.FAINT else Style.TEXT)
         layerChip.text = if (showSkiMap) "Ski trails & lifts: shown" else "Ski trails & lifts: hidden"
         contourChip.text = if (showContours) "Elevation contours (5 m): shown" else "Elevation contours (5 m): hidden"
     }
 
     private fun highlight(b: Button, on: Boolean) {
-        b.background = Style.rounded(if (on) Style.GREEN else Style.SURFACE2, 14f, this, if (on) null else Style.STROKE)
-        b.setTextColor(if (on) Color.parseColor("#06140E") else Style.TEXT)
+        b.background = Style.rounded(if (on) Style.BLUE else Style.SURFACE2, 16f, this, if (on) null else Style.alpha(Style.STROKE, 200))
+        b.setTextColor(if (on) Color.WHITE else Style.TEXT)
     }
 
     private fun segment(t: TextView, on: Boolean) {
-        t.background = if (on) Style.rounded(Style.GREEN, 12f, this) else null
-        t.setTextColor(if (on) Color.parseColor("#06140E") else Style.DIM)
+        t.background = if (on) Style.rounded(Style.BLUE, 11f, this) else null
+        t.setTextColor(if (on) Color.WHITE else Style.DIM)
     }
 
     private fun fillGateList() {
@@ -1475,8 +1568,15 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             }
             label.color = Color.WHITE
             // Start / finish labels.
-            for ((e, s, col) in listOfNotNull(start?.let { Triple(it, "START", Style.GREEN) }, finish?.let { Triple(it, "FINISH", Style.YELLOW) })) {
+            // Start / finish: a pin from the exact ground spot up to a big label, so the picks are obvious.
+            for ((e, s, col) in listOfNotNull(start?.let { Triple(it, "START", Style.GREEN) }, finish?.let { Triple(it, "FINISH", Color.WHITE) })) {
                 val p = sm.project(e.east.toFloat(), ground(e) + 3.4f * gateScale.coerceAtMost(6f), -e.north.toFloat()) ?: continue
+                sm.project(e.east.toFloat(), ground(e), -e.north.toFloat())?.let { g0 ->
+                    canvas.drawLine(g0.x, g0.y, p.x, p.y - 4 * d, stroke.apply { color = col; strokeWidth = 2.5f * d })
+                    fill.color = Color.argb(90, Color.red(col), Color.green(col), Color.blue(col)); canvas.drawCircle(g0.x, g0.y, 11 * d, fill)
+                    fill.color = col; canvas.drawCircle(g0.x, g0.y, 5 * d, fill)
+                    stroke.color = Color.WHITE; stroke.strokeWidth = 2 * d
+                }
                 fill.color = col
                 val w = label.measureText(s) / 2 + 8 * d
                 canvas.drawRoundRect(p.x - w, p.y - 22 * d, p.x + w, p.y - 4 * d, 9 * d, 9 * d, fill)
@@ -1569,5 +1669,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         const val EXTRA_FINISH_LAT = "finish_lat"; const val EXTRA_FINISH_LON = "finish_lon"
         const val LENGTH_STEP_M = 20.0
         const val MIN_LENGTH_M = 60.0
+        /** Top of the length slider; at the top the course uses the full line. */
+        const val MAX_SLIDER_LENGTH_M = 1500.0
     }
 }

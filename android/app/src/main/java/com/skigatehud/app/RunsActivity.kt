@@ -16,6 +16,7 @@ import com.skigatehud.app.gps.Storage
 import com.skigatehud.app.ui.ProgressChartView
 import com.skigatehud.app.ui.SectionActivity
 import com.skigatehud.app.ui.Style
+import com.skigatehud.app.ui.pill
 import com.skigatehud.core.HudFormat
 import com.skigatehud.core.geo.DemoData
 import com.skigatehud.core.geo.Gpx
@@ -60,30 +61,62 @@ class RunsActivity : SectionActivity() {
         DESC("Descent", "m", { it.totalDescentM }),
     }
 
+    private lateinit var summary: LinearLayout
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ctx = this
         list = Style.vbox(this)
         panel = Style.vbox(this)
+        summary = Style.hbox(this).apply { id = R.id.historySummary; gravity = Gravity.TOP }
         countText = Style.text(this, "", 15f, Style.DIM, Style.MEDIUM)
-        val left = Style.vbox(this).apply {
-            addView(Style.hbox(ctx).apply {
+        val header = Style.hbox(this).apply {
+            addView(Style.vbox(ctx).apply {
                 addView(Style.title(ctx, "Run History"))
-                addView(countText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 12) })
-            })
-            addView(ScrollView(ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = Style.dp(ctx, 10) })
-            addView(Style.hbox(ctx).apply {
-                addView(Style.button(ctx, "Import GPX", null, Style.Kind.QUIET, 48) { importGpx() }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(Style.button(ctx, "Create demo run (simulated)", null, Style.Kind.QUIET, 48) { createDemo() },
-                    LinearLayout.LayoutParams(0, -2, 1.6f).apply { marginStart = Style.dp(ctx, 8) })
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 8) })
+                addView(countText.apply { setPadding(0, Style.dp(ctx, 4), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Style.button(ctx, "Import GPX", null, Style.Kind.QUIET, 48) { importGpx() }.apply { textSize = 15f }, LinearLayout.LayoutParams(-2, -2))
+            addView(Style.button(ctx, "Create demo run (simulated)", null, Style.Kind.QUIET, 48) { createDemo() }.apply { textSize = 15f },
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = Style.dp(ctx, 8) })
         }
-        val pad = Style.dp(this, 16)
-        setSectionContent(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; setPadding(pad, pad, pad, pad)
-            addView(left, LinearLayout.LayoutParams(0, -1, 1.25f))
-            addView(ScrollView(ctx).apply { addView(panel) }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = Style.dp(ctx, 14) })
+        val columns = Style.hbox(this).apply {
+            gravity = Gravity.TOP
+            addView(Style.vbox(ctx).apply {
+                addView(Style.sectionHeader(ctx, "Previous runs"))
+                addView(list, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 8) })
+            }, LinearLayout.LayoutParams(0, -2, 1.2f))
+            addView(panel, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 16) })
+        }
+        val pad = Style.dp(this, 20)
+        setSectionContent(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(Style.vbox(ctx).apply {
+                setPadding(pad, Style.dp(ctx, 16), pad, pad)
+                addView(header)
+                addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
+                addView(columns, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 18) })
+            })
         })
+    }
+
+    /** Totals across real recordings: the sports-app headline row. */
+    private fun renderSummary() {
+        summary.removeAllViews()
+        val real = real()
+        val pb = PersonalBests.of(real)
+        fun card(cap: String, v: String, sub: String, accent: Int = Style.TEXT) = Style.card(this, 14).apply {
+            addView(Style.caption(context, cap))
+            addView(Style.text(context, v, 26f, if (v == "--") Style.FAINT else accent, Style.CONDENSED).apply { setPadding(0, Style.dp(context, 6), 0, Style.dp(context, 4)) })
+            addView(Style.text(context, sub, 13f, Style.DIM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        }
+        val none = real.isEmpty()
+        val items = listOf(
+            card("Runs", real.size.toString(), if (summaries.size > real.size) "+${summaries.size - real.size} simulated, not counted" else "real recordings"),
+            card("Top speed", pb.maxSpeed?.stats?.maxSpeedKmh?.let { "${fmt0(it)} km/h" } ?: "--", "personal best · GPS", Style.ACCENT),
+            card("Distance", if (none) "--" else Ui.distance(real.sumOf { it.stats.distanceM }), "all runs, total"),
+            card("Time", if (none) "--" else HudFormat.time(real.sumOf { it.stats.durationSeconds }), "recorded, total"),
+        )
+        items.forEachIndexed { i, v -> summary.addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = Style.dp(this@RunsActivity, 10) }) }
     }
 
     override fun onResume() { super.onResume(); load() }
@@ -124,7 +157,7 @@ class RunsActivity : SectionActivity() {
                     com.skigatehud.core.geo.CourseTimes.of(c, loaded.filter { !it.second.name.startsWith(DemoData.PREFIX) })
                 } ?: emptyList()
                 compare.retainAll(res.map { it.id }.toSet())
-                renderList(); renderPanel()
+                renderList(); renderPanel(); renderSummary()
             }
         }
     }
@@ -147,7 +180,7 @@ class RunsActivity : SectionActivity() {
     private fun renderList() {
         list.removeAllViews()
         val n = summaries.size
-        countText.text = if (n == 1) "1 run" else "$n runs"
+        countText.text = (if (n == 1) "1 run" else "$n runs") + " · every number is from the recorded GPS points"
         if (unreadable > 0) list.addView(Style.text(this, "$unreadable file(s) could not be read and are not shown.", 14f, Style.RED))
         if (summaries.isEmpty()) {
             list.addView(Style.card(this, 18).apply {
@@ -162,8 +195,8 @@ class RunsActivity : SectionActivity() {
         for (r in summaries) {
             val s = r.stats
             val picked = r.id in compare
-            val card = Style.card(this, 12).apply {
-                background = Style.rounded(Style.SURFACE, 16f, context, if (picked) Style.GREEN else Style.STROKE, if (picked) 2f else 1f)
+            val card = Style.card(this, 14).apply {
+                if (picked) background = Style.rounded(Style.SURFACE, 18f, context, Style.ACCENT, 2f)
                 isClickable = true
                 setOnClickListener { startActivity(Intent(context, RunDetailActivity::class.java).putExtra(RunDetailActivity.EXTRA_FILE, r.id)) }
             }
@@ -174,9 +207,9 @@ class RunsActivity : SectionActivity() {
                     LinearLayout.LayoutParams(0, -2, 1f))
                 if (isDemo(r)) addView(badge("SIMULATED", Style.YELLOW))
                 else if (s.lowConfidence) addView(badge("LOW GPS", Style.RED))
-                addView(Style.text(context, if (picked) "✓ Compare" else "Compare", 14f, if (picked) Style.GREEN else Style.DIM, Style.CONDENSED).apply {
-                    val p = Style.dp(context, 10); setPadding(p, p / 2, p, p / 2)
-                    background = Style.rounded(Style.SURFACE2, 12f, context, if (picked) Style.GREEN else Style.STROKE)
+                addView(Style.text(context, if (picked) "✓ Compare" else "Compare", 14f, if (picked) android.graphics.Color.WHITE else Style.DIM, Style.CONDENSED).apply {
+                    val p = Style.dp(context, 12); setPadding(p, p * 2 / 3, p, p * 2 / 3)
+                    background = if (picked) Style.rounded(Style.BLUE, 12f, context) else Style.rounded(Style.SURFACE2, 12f, context, Style.STROKE)
                     contentDescription = "Compare ${dateFmt.format(Date(r.startTimeMs))}"
                     setOnClickListener { toggleCompare(r.id) }
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = Style.dp(context, 8) })
@@ -190,13 +223,12 @@ class RunsActivity : SectionActivity() {
                 stat(this, "Distance", Ui.distance(s.distanceM))
                 stat(this, "Descent ≈", s.totalDescentM?.let { fmt0(it) + " m" } ?: "--")
             })
-            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Style.dp(this@RunsActivity, 8) })
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Style.dp(this@RunsActivity, 10) })
         }
     }
 
-    private fun badge(t: String, c: Int) = Style.text(this, t, 12f, c, Style.CONDENSED).apply {
-        val p = Style.dp(context, 6); setPadding(p, p / 2, p, p / 2)
-        background = Style.rounded(Style.SURFACE2, 8f, context, c)
+    private fun badge(t: String, c: Int) = Style.pill(this, t, c).apply {
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = Style.dp(this@RunsActivity, 6) }
     }
 
     private fun stat(row: LinearLayout, cap: String, v: String) {
@@ -262,9 +294,9 @@ class RunsActivity : SectionActivity() {
         heading("Progress")
         panel.addView(Style.hbox(this).apply {
             for (m in Metric.values()) {
-                addView(Style.text(context, m.label, 13f, if (m == metric) Style.BG else Style.DIM, Style.CONDENSED).apply {
-                    val p = Style.dp(context, 10); setPadding(p, p / 2, p, p / 2)
-                    background = Style.rounded(if (m == metric) Style.GREEN else Style.SURFACE2, 12f, context)
+                addView(Style.text(context, m.label, 14f, if (m == metric) android.graphics.Color.WHITE else Style.DIM, Style.CONDENSED).apply {
+                    val p = Style.dp(context, 12); setPadding(p, p * 2 / 3, p, p * 2 / 3)
+                    background = Style.rounded(if (m == metric) Style.BLUE else Style.SURFACE2, 12f, context)
                     setOnClickListener { metric = m; renderPanel() }
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = Style.dp(context, 6) })
             }
@@ -274,7 +306,8 @@ class RunsActivity : SectionActivity() {
             format = { v -> fmt0(v) }
             emptyText = "Record runs to see your progress"
         }
-        panel.addView(chart, LinearLayout.LayoutParams(-1, Style.dp(this, 140)).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+        panel.addView(Style.card(this, 12).apply { addView(chart, LinearLayout.LayoutParams(-1, Style.dp(this@RunsActivity, 150))) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
         panel.addView(Style.text(this, "${metric.label} (${metric.unit}) per run, oldest → newest. Green = best.", 12f, Style.DIM))
         panel.addView(Style.text(this, if (onePicked) "Pick one more run to compare." else "Tap “Compare” on two runs to see them side by side.", 14f, Style.YELLOW).apply {
             setPadding(0, Style.dp(context, 12), 0, 0)
@@ -306,6 +339,29 @@ class RunsActivity : SectionActivity() {
         table.addView(line("Distance", Ui.distance(a.stats.distanceM), Ui.distance(b.stats.distanceM), sign(d.distanceM) + " m", null))
         table.addView(line("Descent ≈", opt(a.stats.totalDescentM, "m"), opt(b.stats.totalDescentM, "m"), d.descentM?.let { sign(it) + " m" } ?: "--", null))
         panel.addView(table, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
+        // Simple visual comparison: A in blue, B in red, scaled to the larger of the two.
+        val bars = Style.card(this, 12)
+        fun bars(cap: String, va: Double?, vb: Double?, unit: String) {
+            if (va == null || vb == null) return
+            bars.addView(Style.caption(this, cap), LinearLayout.LayoutParams(-1, -2).apply { if (bars.childCount > 0) topMargin = Style.dp(this@RunsActivity, 10) })
+            val m = maxOf(va, vb, 1e-6)
+            for ((label, v, c) in listOf(Triple("A", va, Style.GATE_BLUE), Triple("B", vb, Style.GATE_RED))) {
+                bars.addView(Style.hbox(this).apply {
+                    setPadding(0, Style.dp(context, 4), 0, 0)
+                    addView(Style.text(context, label, 14f, c, Style.CONDENSED), LinearLayout.LayoutParams(Style.dp(context, 18), -2))
+                    addView(Style.hbox(context).apply {
+                        addView(View(context).apply { background = Style.rounded(c, 5f, context) }, LinearLayout.LayoutParams(0, Style.dp(context, 10), (v / m).toFloat().coerceAtLeast(0.02f)))
+                        addView(View(context), LinearLayout.LayoutParams(0, Style.dp(context, 10), (1 - v / m).toFloat().coerceAtLeast(0f)))
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(Style.text(context, "${fmt0(v)} $unit", 14f, Style.TEXT, Style.CONDENSED).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(Style.dp(context, 76), -2))
+                })
+            }
+        }
+        bars("Max speed", a.stats.maxSpeedKmh, b.stats.maxSpeedKmh, "km/h")
+        bars("Avg speed", a.stats.avgSpeedKmh, b.stats.avgSpeedKmh, "km/h")
+        bars("Distance", a.stats.distanceM, b.stats.distanceM, "m")
+        bars("Duration", a.stats.durationSeconds, b.stats.durationSeconds, "s")
+        if (bars.childCount > 0) panel.addView(bars, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(this@RunsActivity, 8) })
         val notes = buildList {
             if (d.lowConfidence) add("One of these runs has poor GPS: the comparison is not reliable.")
             if (p.any { isDemo(it) }) add("Includes a simulated demo run.")

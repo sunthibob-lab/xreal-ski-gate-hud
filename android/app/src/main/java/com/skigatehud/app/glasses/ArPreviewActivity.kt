@@ -183,6 +183,8 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
 
     // ------------------------------------------------------------------ UI
 
+    private var glassesRow: LinearLayout? = null
+
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         val ctx = this
@@ -196,10 +198,10 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
             setOnTouchListener { _, e -> onStageTouch(e) }
         }
         fun small(label: String, kind: Style.Kind = Style.Kind.SECONDARY, onClick: () -> Unit) =
-            Style.button(this, label, null, kind, 50) { onClick() }.apply { textSize = 15f; setPadding(Style.dp(ctx, 6), 0, Style.dp(ctx, 6), 0) }
-        fun chip(onClick: () -> Unit) = Style.text(ctx, "", 14f, Style.TEXT, Style.MEDIUM).apply {
-            gravity = Gravity.CENTER; val p = Style.dp(ctx, 9); setPadding(p, p, p, p); isClickable = true; setOnClickListener { onClick() }
-            background = Style.rounded(Style.SURFACE2, 12f, ctx, Style.STROKE)
+            Style.button(this, label, null, kind, 52) { onClick() }.apply { textSize = 15f; setPadding(Style.dp(ctx, 6), 0, Style.dp(ctx, 6), 0) }
+        fun chip(onClick: () -> Unit) = Style.text(ctx, "", 15f, Style.TEXT, Style.MEDIUM).apply {
+            gravity = Gravity.CENTER; val p = Style.dp(ctx, 12); setPadding(p, p, p, p); isClickable = true; setOnClickListener { onClick() }
+            background = Style.rounded(Style.SURFACE2, 14f, ctx)
         }
         fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, top) }
         fun pair(a: View, b: View) = Style.hbox(this).apply {
@@ -208,50 +210,84 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         courseText = Style.text(this, "", 20f, Style.TEXT, Style.CONDENSED)
         vpText = Style.text(this, "", 14f, Style.TEXT)
         glassesText = Style.text(this, "", 13f, Style.DIM)
+        courseText.maxLines = 2
         gateText = Style.text(this, "", 13f, Style.DIM, android.graphics.Typeface.MONOSPACE)
         calText = Style.text(this, "", 12f, Style.DIM)
         stereoChip = chip { AppPrefs.setSideBySide(this, !AppPrefs.sideBySide); rebuild() }.apply { id = R.id.btnArStereo }
         compassChip = chip { useCompass = !useCompass; if (useCompass && orientation == null) { useCompass = false; toast("This device has no rotation sensor.") }; rebuild() }
-        val trackingCard = Style.card(this, 10).apply {
-            addView(Style.text(ctx, "HEAD-RELATIVE · NOT WORLD-LOCKED", 16f, Style.YELLOW, Style.CONDENSED))
-            addView(Style.text(ctx, getString(R.string.ar_tracking_explain), 13f, Style.DIM), lp(6))
+        // Status: what works here and what this hardware does not support, said plainly.
+        fun statusRow(color: Int, title: String, detail: TextView?) = Style.hbox(ctx).apply {
+            gravity = Gravity.TOP
+            setPadding(0, Style.dp(ctx, 6), 0, Style.dp(ctx, 6))
+            addView(View(ctx).apply { background = Style.rounded(color, 5f, ctx) },
+                LinearLayout.LayoutParams(Style.dp(ctx, 10), Style.dp(ctx, 10)).apply { topMargin = Style.dp(ctx, 5); marginEnd = Style.dp(ctx, 10) })
+            addView(Style.vbox(ctx).apply {
+                addView(Style.text(ctx, title, 15f, Style.TEXT, Style.MEDIUM))
+                if (detail != null) addView(detail.apply { setPadding(0, Style.dp(ctx, 2), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        val statusCard = Style.card(this, 14).apply {
+            id = R.id.arStatusCard
+            addView(Style.caption(ctx, "Connection and tracking"))
+            addView(statusRow(Style.GREEN, "Gate rendering on this screen", Style.text(ctx, "Red and blue gates in true size and perspective · " + method.label, 13f, Style.DIM)))
+            val confirmed = method != com.skigatehud.core.TransparencyTest.Method.GL_BLACK
+            addView(statusRow(if (confirmed) Style.GREEN else Style.YELLOW,
+                if (confirmed) "See-through: confirmed by you" else "See-through on the glasses: not confirmed",
+                Style.text(ctx, if (confirmed) "You saw the room around the gates with this method in the transparency test."
+                    else "Run the glasses transparency test (More options) to check it on your Air 2.", 13f, Style.DIM)))
+            addView(Style.hbox(ctx).apply { addView(statusRow(Style.DIM, "Glasses output", glassesText), LinearLayout.LayoutParams(-1, -2)) }.also { glassesRow = it })
+            addView(statusRow(Style.YELLOW, "Head-relative · not world-locked", Style.text(ctx, "Gates turn with your head. The Air 2 gives this Android view no head tracking.", 13f, Style.DIM)))
+            addView(statusRow(Style.RED, "World-locked anchoring: not supported", Style.text(ctx, "Needs 6DoF glasses (Air 2 Ultra / One + Eye). The Air 2 has no cameras.", 13f, Style.DIM)))
+            addView(Style.text(ctx, "Why: tap ›", 13f, Style.ACCENT, Style.MEDIUM).apply {
+                setPadding(0, Style.dp(ctx, 6), 0, 0)
+                setOnClickListener { android.app.AlertDialog.Builder(ctx).setTitle("Tracking on the Air 2").setMessage(R.string.ar_tracking_explain).setPositiveButton("OK", null).show() }
+            })
+        }
+        val more = com.skigatehud.app.ui.Expandable(ctx, "More options", "Compass · side-by-side · transparency test · diagnostics · other viewers")
+        more.body.apply {
+            addView(compassChip, lp(2))
+            addView(stereoChip, lp(8))
+            addView(small("Glasses transparency test", Style.Kind.SECONDARY) { startActivity(Intent(ctx, TransparencyTestActivity::class.java)) }.apply { id = R.id.btnArTransparency }, lp(8))
+            addView(Style.text(ctx, "Rendering method: " + method.label + if (method == com.skigatehud.core.TransparencyTest.Method.GL_BLACK) " (default)" else " (confirmed by you in the transparency test)", 12.5f, Style.DIM), lp(4))
+            addView(small("Diagnostics") { go(Section.AR_DIAGNOSTICS) }.apply { id = R.id.btnArDiagnostics }, lp(8))
+            addView(Style.caption(ctx, "Other viewers"), lp(14))
+            addView(small("Inspect the course in 3D", Style.Kind.QUIET) { inspect() }.apply { id = R.id.btnArInspect }, lp(6))
+            addView(small("Open in Unity viewer (3DoF)", Style.Kind.QUIET) { openUnityViewer() }.apply { id = R.id.btnArUnity }, lp(6))
+            addView(Style.text(ctx, getString(R.string.ar_unity_explain), 12.5f, Style.DIM), lp(4))
+            addView(Style.caption(ctx, "Gates from here"), lp(14))
+            addView(gateText, lp(4))
         }
         panel = ScrollView(this).apply {
-            setBackgroundColor(Style.SURFACE)
+            isVerticalScrollBarEnabled = false
+            background = Style.gradient(Style.blend(Style.BG, Style.SURFACE, 0.6f), Style.BG, 0f, ctx)
             addView(Style.vbox(ctx).apply {
                 val p = Style.dp(ctx, 14); setPadding(p, p, p, p)
-                addView(Style.caption(ctx, "AR preview · stationary", Style.GATE_RED))
-                addView(courseText, lp(4))
-                addView(small("Choose course", Style.Kind.QUIET) { chooseCourse() }, lp(6))
-                addView(trackingCard, lp(10))
-                addView(Style.caption(ctx, "Viewpoint"), lp(14))
-                addView(vpText, lp(4))
-                addView(pair(small("◀ Previous") { stepViewpoint(-1) }, small("Next ▶") { stepViewpoint(1) }.apply { id = R.id.btnArViewpoint }), lp(6))
-                addView(pair(small("My GPS position", Style.Kind.QUIET) { useGps() }, small("Face the course", Style.Kind.QUIET) { yawOffset = 0.0; autoPitch = true; rebuild() }), lp(6))
-                addView(Style.text(ctx, "Drag the black view to look around (that only turns the virtual view).", 12f, Style.DIM), lp(4))
-                addView(compassChip, lp(8))
-                addView(Style.caption(ctx, "Glasses"), lp(14))
-                addView(glassesText, lp(4))
-                addView(stereoChip, lp(6))
-                addView(small("Full screen (mirror mode)", Style.Kind.PRIMARY) { setFullScreen(true) }.apply { id = R.id.btnArGlasses }, lp(6))
-                addView(small("Glasses transparency test", Style.Kind.SECONDARY) { startActivity(Intent(ctx, TransparencyTestActivity::class.java)) }.apply { id = R.id.btnArTransparency }, lp(6))
-                addView(Style.text(ctx, "Rendering method: " + method.label + if (method == com.skigatehud.core.TransparencyTest.Method.GL_BLACK) " (default)" else " (confirmed by you in the transparency test)", 12f, Style.DIM), lp(4))
-                addView(calText, lp(8))
-                addView(pair(small("Calibrate") { go(Section.AR_CALIBRATE) }.apply { id = R.id.btnArCalibrate },
-                    small("Diagnostics") { go(Section.AR_DIAGNOSTICS) }.apply { id = R.id.btnArDiagnostics }), lp(6))
-                addView(Style.caption(ctx, "Other viewers"), lp(14))
-                addView(small("Inspect the course in 3D", Style.Kind.QUIET) { inspect() }.apply { id = R.id.btnArInspect }, lp(6))
-                addView(small("Open in Unity viewer (3DoF)", Style.Kind.QUIET) { openUnityViewer() }.apply { id = R.id.btnArUnity }, lp(6))
-                addView(Style.text(ctx, getString(R.string.ar_unity_explain), 12f, Style.DIM), lp(4))
-                addView(Style.caption(ctx, "Gates from here"), lp(14))
-                addView(gateText, lp(4))
-                addView(Style.text(ctx, getString(R.string.ar_safety), 12f, Style.YELLOW), lp(12))
+                addView(Style.caption(ctx, "AR Preview · stationary only", Style.ACCENT))
+                addView(Style.hbox(ctx).apply {
+                    addView(courseText, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(Style.text(ctx, "Change", 14f, Style.ACCENT, Style.MEDIUM).apply {
+                        val pp = Style.dp(ctx, 8); setPadding(pp, pp, pp, pp); setOnClickListener { chooseCourse() }
+                    })
+                }, lp(4))
+                addView(Style.button(ctx, "Show on glasses (full screen)", R.drawable.ic_glasses, Style.Kind.PRIMARY, 60) { setFullScreen(true) }.apply { id = R.id.btnArGlasses; textSize = 16f }, lp(10))
+                addView(Style.button(ctx, "Calibrate", R.drawable.ic_target, Style.Kind.SECONDARY, 60) { go(Section.AR_CALIBRATE) }.apply { id = R.id.btnArCalibrate }, lp(8))
+                addView(calText, lp(6))
+                addView(statusCard, lp(12))
+                addView(Style.card(ctx, 14).apply {
+                    addView(Style.caption(ctx, "Viewpoint"))
+                    addView(vpText, lp(6))
+                    addView(pair(small("◀ Previous") { stepViewpoint(-1) }, small("Next ▶") { stepViewpoint(1) }.apply { id = R.id.btnArViewpoint }), lp(8))
+                    addView(pair(small("My GPS position", Style.Kind.QUIET) { useGps() }, small("Face the course", Style.Kind.QUIET) { yawOffset = 0.0; autoPitch = true; rebuild() }), lp(6))
+                    addView(Style.text(ctx, "Drag the view to look around (that only turns the virtual view).", 12.5f, Style.DIM), lp(6))
+                }, lp(12))
+                addView(more.view, lp(12))
+                addView(Style.text(ctx, getString(R.string.ar_safety), 12.5f, Style.YELLOW), lp(12))
             })
         }
         setSectionContent(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(stage, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(panel, LinearLayout.LayoutParams(Style.dp(ctx, 300), -1))
+            addView(panel, LinearLayout.LayoutParams(Style.dp(ctx, 320), -1))
         })
     }
 
@@ -284,9 +320,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         hudPhone.removeCallbacks(hideHud); hudPhone.visibility = View.VISIBLE
         if (on) hudPhone.postDelayed(hideHud, 3000)
         panel.visibility = if (on) View.GONE else View.VISIBLE
-        (window.decorView.findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.getChildAt(0)?.let { root ->
-            (root as? LinearLayout)?.getChildAt(0)?.visibility = if (on) View.GONE else View.VISIBLE // the rail
-        }
+        setChromeVisible(!on)
         if (on) toast("Glasses view: only the gates on black. Tap to show the controls.")
         refresh()
     }
@@ -346,6 +380,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         compassChip.text = if (useCompass) "Aim with phone compass: on (±10° or worse)" else "Aim with phone compass: off"
         stereoChip.text = if (AppPrefs.sideBySide) "Side-by-side 3D: on (glasses in SBS mode)" else "Side-by-side 3D: off (same image to both eyes)"
         val disp = presentationDisplay()
+        (glassesRow?.getChildAt(0) as? LinearLayout)?.getChildAt(0)?.background = Style.rounded(if (disp != null) Style.GREEN else Style.YELLOW, 5f, this)
         glassesText.text = if (disp != null) "Showing on ${disp.name} (${disp.mode.physicalWidth}×${disp.mode.physicalHeight}) as a separate display. Black = see-through."
             else "No separate glasses display found. In mirror mode the glasses show this screen: use Full screen."
         gateText.text = when {
