@@ -40,6 +40,12 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
     @Volatile var terrainContours = true
     /** Slope shading and sun lighting on/off (off: flat light snow). */
     @Volatile var terrainShading = true
+    /**
+     * Background and fog colour for the map views (null: black, as the AR and glasses views need,
+     * where black is see-through).
+     */
+    @Volatile var sky: FloatArray? = null
+    private var tSky = -1
     private var tMvp = 0; private var tView = 0; private var tFog = 0; private var tOffset = 0; private var tContour = 0
     private var terrainVao = 0
     private val terrainBuffers = IntArray(2)
@@ -73,6 +79,7 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         tContour = GLES30.glGetUniformLocation(terrainProgram, "uContour")
         tContourOn = GLES30.glGetUniformLocation(terrainProgram, "uContourOn")
         tShade = GLES30.glGetUniformLocation(terrainProgram, "uShade")
+        tSky = GLES30.glGetUniformLocation(terrainProgram, "uSky")
         terrainMesh = null; terrainVao = 0 // a new GL context: buffers are gone
         // As reported by the GL driver (shown on the AR diagnostics page).
         glRenderer = runCatching { GLES30.glGetString(GLES30.GL_RENDERER) }.getOrNull()
@@ -119,6 +126,8 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
 
     override fun onDrawFrame(unused: GL10?) {
         GLES30.glViewport(0, 0, surfaceW, surfaceH)
+        val sk = sky
+        if (sk != null) GLES30.glClearColor(sk[0], sk[1], sk[2], 1f) else GLES30.glClearColor(0f, 0f, 0f, clearAlpha)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val animTime = (SystemClock.elapsedRealtime() - startMs) / 1000.0
         val frame = frameSource(animTime)
@@ -171,6 +180,8 @@ class GateRenderer(private val frameSource: (animTimeSeconds: Double) -> SceneFr
         GLES30.glUniform1f(tContour, when { mesh.maxY - mesh.minY > 600f -> 25f; mesh.maxY - mesh.minY < 150f -> 5f; else -> 10f })
         GLES30.glUniform1f(tContourOn, if (terrainContours) 1f else 0f)
         GLES30.glUniform1f(tShade, if (terrainShading) 1f else 0f)
+        val sk = sky
+        GLES30.glUniform3f(tSky, sk?.get(0) ?: 0f, sk?.get(1) ?: 0f, sk?.get(2) ?: 0f)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, terrainIndexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindVertexArray(0)
     }
@@ -281,8 +292,10 @@ void main() {
     gl_Position = uMVP * vec4(aPos, 1.0);
 }"""
 
-        // Snow-white on gentle ground, blue-grey where steep; contour lines from the real elevation.
-        // Kept darker than the gates so red and blue stay the brightest things in the view.
+        // Map-style terrain from the real elevation: bright snow lit from the north-west (the usual
+        // cartographic hillshade direction) with cool blue shadows, a soft second light so shaded
+        // slopes keep their detail, a blue-grey tint on steep ground, and contour lines (thin every
+        // [uContour] m, bold every 5x) that fade out where they would crowd together.
         private const val TERRAIN_FRAGMENT_SHADER = """#version 300 es
 precision highp float;
 in vec3 vNormal;
@@ -292,28 +305,36 @@ uniform vec2 uFog;
 uniform float uContour;
 uniform float uContourOn;
 uniform float uShade;
+uniform vec3 uSky;
 out vec4 fragColor;
-float line(float v) {
+float line(float v, float k) {
     float w = fwidth(v);
     float d = abs(fract(v - 0.5) - 0.5);
-    return 1.0 - smoothstep(0.0, w * 1.2, d);
+    return 1.0 - smoothstep(0.0, w * k, d);
 }
 void main() {
     vec3 n = normalize(vNormal);
     float steep = 1.0 - n.y;                      // 0 flat, ~0.13 at 30 degrees
-    vec3 snow = vec3(0.70, 0.75, 0.80);
-    vec3 rock = vec3(0.36, 0.42, 0.52);
-    vec3 base = mix(snow, mix(snow, rock, smoothstep(0.06, 0.30, steep)), uShade);
-    vec3 L = normalize(vec3(-0.45, 0.75, 0.48));
-    float diffuse = max(dot(n, L), 0.0);
-    // Shading off: flat light snow (only the trail colours and contours stand out).
-    vec3 col = mix(base * 0.88, base * (0.30 + 0.70 * diffuse), uShade);
-    float minor = line(vElev / uContour);
-    float major = line(vElev / (uContour * 5.0));
-    col = mix(col, vec3(0.16, 0.22, 0.30), max(minor * 0.45, major * 0.8) * uContourOn);
+    vec3 snowLit = vec3(0.96, 0.97, 0.99);
+    vec3 snowShade = vec3(0.50, 0.58, 0.72);
+    // Scene axes: x east, y up, z south. North-west light, 45 degrees up; fill from the south-east, high.
+    vec3 L1 = normalize(vec3(-0.5, 0.707, -0.5));
+    vec3 L2 = normalize(vec3(0.35, 0.9, 0.25));
+    float d1 = max(dot(n, L1), 0.0);
+    float d2 = max(dot(n, L2), 0.0);
+    float lit = clamp(d1 / 0.707 * 0.78 + d2 * 0.22, 0.0, 1.15);
+    vec3 shaded = mix(snowShade, snowLit, smoothstep(0.15, 1.0, lit)) * (0.92 + 0.08 * lit);
+    shaded = mix(shaded, shaded * vec3(0.82, 0.88, 0.97), smoothstep(0.06, 0.32, steep));
+    vec3 col = mix(snowLit * 0.93, shaded, uShade);
+    float minorV = vElev / uContour;
+    float crowd = smoothstep(0.18, 0.45, fwidth(minorV));
+    float minor = line(minorV, 1.0) * (1.0 - crowd);
+    float major = line(vElev / (uContour * 5.0), 1.8);
+    vec3 ink = vec3(0.36, 0.33, 0.36);
+    col = mix(col, ink, max(minor * 0.30, major * 0.62) * uContourOn);
     float t = clamp((vDepth - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     float fog = 1.0 - t * t * (3.0 - 2.0 * t);
-    fragColor = vec4(col * fog, 1.0);
+    fragColor = vec4(mix(uSky, col, fog), 1.0);
 }"""
 
         private fun compile(type: Int, src: String): Int {

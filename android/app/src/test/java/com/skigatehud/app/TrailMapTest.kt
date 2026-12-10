@@ -141,14 +141,14 @@ class TrailMapTest {
         assertTrue(m.showNames && m.showLifts && m.showContours && m.shading && m.showLegend)
         for (id in listOf(R.id.toggleNames, R.id.toggleLifts, R.id.toggleContours, R.id.toggleShading, R.id.toggleLegend)) m.findViewById<View>(id).performClick()
         assertFalse(m.showNames || m.showLifts || m.showContours || m.shading || m.showLegend)
-        assertTrue(text(m, R.id.toggleNames), text(m, R.id.toggleNames) == "Names")
+        assertTrue(text(m, R.id.toggleNames), text(m, R.id.toggleNames) == "Trail names")
         m.findViewById<View>(R.id.toggleNames).performClick()
-        assertEquals("✓ Names", text(m, R.id.toggleNames))
+        assertEquals("✓ Trail names", text(m, R.id.toggleNames))
 
-        assertEquals("2D map", text(m, R.id.btnMap2D))
+        assertEquals("2D", text(m, R.id.btnMap2D))
         m.findViewById<View>(R.id.btnMap2D).performClick()
         assertTrue(m.view2D)
-        assertEquals("3D view", text(m, R.id.btnMap2D))
+        assertEquals("3D", text(m, R.id.btnMap2D))
         assertEquals(0.0, m.camYaw, 1e-9)
         val pitch = m.camPitch
         m.tiltBy(20.0)

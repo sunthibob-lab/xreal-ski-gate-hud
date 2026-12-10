@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 6.1 (Buck Hill trail map · redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
+# XREAL Ski HUD — Version 6.2 (full-screen mountain map · Buck Hill trail map · redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,94 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 6.2: full-screen mountain map
+
+The Mountain screen was rebuilt around the map. The look stays the same; the layout, scale, labels and terrain drawing changed.
+
+![Full mountain view](docs/images/v62_mountain_3d_full.png)
+![Close-up of Little Jibber](docs/images/v62_mountain_closeup_little_jibber.png)
+
+*These images are Robolectric renders at 2400×1080, not phone captures. The runs, labels, cards and buttons
+are the app's own drawing code. The terrain is a CPU approximation of the GL shader, because Robolectric cannot run OpenGL (see "Tested vs not tested").*
+
+**Why the screen recording had black areas above and below the mountain.** The cause was layout and camera, not the screen ratio:
+* The reset camera sat about 980 m from the centre, but the lidar terrain only covers about ±520 m. The camera
+  looked at a floating square of terrain with black (the GL clear colour) above and below it.
+* The map also lived in a column beside a fixed 300–320 dp panel. Because orientation isn't locked, portrait would squeeze it further.
+
+Fixes:
+* The camera now fits the mapped runs and lifts into the free part of the screen. It refines the fit on the real projection.
+* The camera can't leave the lidar area (centre ±480 m, at most 1.1 km away).
+* The sky and distance fog are a hazy blue instead of black.
+* The AR view still clears to black, because the glasses need that.
+
+**Layout.**
+* The map uses the whole content area. The run browser is a **☰ Runs** panel that you open or close.
+* **⛶ Full screen** also hides the bottom navigation; Back leaves it.
+* Layer switches are on a floating **Layers** card.
+* In portrait, the map sits above the panel (58 / 42 split).
+* The Course Creator keeps its panel, with a **Hide panel** chip.
+* The gesture hint shows for 8 s only.
+
+**Trail names.**
+* Runs and labels are drawn on the 2D overlay, so a run can no longer sink into a cross-slope.
+* Each label is placed along its own run line where the line is straight enough. Otherwise it goes beside the line, or as a callout with a leader line to the run.
+* Labels never overlap each other, the buttons, the legend or the cards. They are laid out again on every zoom, rotation and tilt.
+* Labels are larger: 14.5 sp, 16 sp for the selected run, 12.5 sp only as a fallback.
+* If a name doesn't fit, the legend and the gesture hint make room.
+* Runs hidden behind terrain are not labelled.
+
+**Runs.**
+* Each run has a white casing so it stands out from the snow.
+* The selected run gets a coloured glow along its whole length, and the other runs are dimmed.
+* Selecting a run fits its whole line into the space beside the run card.
+
+**Terrain.**
+* The shader lights the hill from the north-west with a fill light, and gives steep slopes a cool tint.
+* Contours: 5 m minor and 25 m major. The minor lines fade where they would crowd together.
+* The terrain mesh is finer (up to 420 cells across, was 300).
+* The terrain data is unchanged: the same built-in lidar, no snow.
+
+**Controls.**
+* Top: Runs, 2D/3D, Layers, Full screen.
+* Right: zoom in and out, rotate left and right, reset to the whole mountain.
+* Layers card: runs & lifts, trail names, lifts, contours, hill shading, legend.
+
+**GPS chip.** A short chip at the top-left that never covers labels; labels are laid out around it. Its states:
+* `○ No GPS position · map works without it`
+* `○ GPS off · no permission`
+* `◆ SIMULATED position ±x m`, in purple, and never shown as a real fix
+* `◐ Approximate (Wi-Fi/cell)`
+* `● GPS ±x m`
+
+Outside Buck Hill, the chip says `○ GPS: 24 km from Buck Hill · not shown` and no marker is drawn. Tap the chip for details.
+
+**Kept.** Course Creator, terrain data, trail data, run card and Build course, search, saved courses and the AR preview.
+
+**Tested vs not tested.**
+* **Tested (JVM / Robolectric, landscape 2400×1080 at 420 dpi, assumed for the Beam Pro):**
+  * the mountain uses more than 80 % of the content height and the full width;
+  * every named run is labelled, with no overlaps and each label on or leading to its own line, in these views:
+    * 3D full view;
+    * 2D full view;
+    * 2D zoomed in;
+    * 3D zoomed out;
+    * 3D rotated;
+    * full screen;
+    * the Course Creator with its panel;
+    * a close-up of every run;
+  * portrait layout;
+  * the GPS chip text;
+  * the existing tests (updated where button labels changed).
+* **Not tested:**
+  * **the Beam Pro itself.** No device here, and the emulator can't start without hardware virtualisation. The 420 dpi density and the absence of black bars on the real screen are not checked.
+  * the GL terrain shader output, and the frame rate of the overlay on real hardware;
+  * touch gestures on hardware.
+
+**Safety.** The map is for planning while standing still. Run lines are approximate (OpenStreetMap), GPS is ± metres, and the map still hides itself when GPS shows you moving.
+
+APKs: `dist/SkiGateHud-v6.2.0-release.apk` (and `-debug`), versionCode 15.
 
 ## Version 6.1: Buck Hill trail map
 
@@ -584,11 +672,11 @@ compatibility report written before the V2 changes. It has the sources and the r
 
 ## Install
 
-`dist/SkiGateHud-v5.2.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+`dist/SkiGateHud-v6.2.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
 a GPS phone. It installs over v2.x and keeps your runs and courses.
 
 ```bash
-adb install -r dist/SkiGateHud-v5.2.0-release.apk
+adb install -r dist/SkiGateHud-v6.2.0-release.apk
 ```
 
 The first launch shows a safety notice. Tap the **GPS** tile on Home (or *Quick Start Run*) to

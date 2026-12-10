@@ -138,4 +138,11 @@
     <item name="btnRunFullMap" type="id"/>
     <item name="btnRunBuild" type="id"/>
     <item name="runCardDetails" type="id"/>
+    <item name="mapGpsChip" type="id"/>
+    <item name="btnMapPanel" type="id"/>
+    <item name="btnMapLayers" type="id"/>
+    <item name="btnMapFullscreen" type="id"/>
+    <item name="mapLayersCard" type="id"/>
+    <item name="spotCard" type="id"/>
+    <item name="spotCardText" type="id"/>
 </resources>

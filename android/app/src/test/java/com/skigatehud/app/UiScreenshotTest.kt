@@ -117,60 +117,6 @@ class UiScreenshotTest {
         settle(a, 100)
     }
 
-    /**
-     * SOFTWARE APPROXIMATION of the 2D trail map for layout review only: a lidar hillshade and the
-     * run lines drawn with Canvas, plus the real overlay (labels, lifts, legend). The app draws
-     * terrain and runs with OpenGL, which Robolectric cannot render; this is not that output.
-     */
-    @Test fun captureTrailMapApproximation() {
-        val a = Robolectric.buildActivity(com.skigatehud.app.map.MountainActivity::class.java).setup().get()
-        settle(a, 900)
-        repeat(200) { if (a.terrain.ground == null || a.trails.isEmpty()) settle(a, 50) }
-        a.set2D(true); a.resetCamera(); settle(a, 300)
-        fun overlay(v: android.view.View): android.view.View? =
-            if (v.contentDescription == "3D map of Buck Hill") v else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { overlay(g.getChildAt(it)) } }
-        val ov = overlay(a.window.decorView)!!
-        for (sel in listOf(null, "Crossroads")) {
-            if (sel != null) { a.selectTrailByName(sel); settle(a, 300) }
-            val g = a.terrain.ground!!
-            val sm = a.screenMath()!!
-            val bmp = Bitmap.createBitmap(ov.width, ov.height, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            val paint = android.graphics.Paint()
-            val step = 4
-            for (y in 0 until ov.height step step) for (x in 0 until ov.width step step) {
-                val e = a.groundAt(x.toFloat(), y.toFloat())
-                val h0 = e?.let { g.heightAt(it) }
-                if (e == null || h0 == null) { paint.color = 0xFF0B1220.toInt() } else {
-                    val dx = (g.heightAt(com.skigatehud.core.geo.Enu(e.east + 2, e.north)) ?: h0) - h0
-                    val dy = (g.heightAt(com.skigatehud.core.geo.Enu(e.east, e.north + 2)) ?: h0) - h0
-                    val n = doubleArrayOf(-dx / 2, -dy / 2, 1.0).let { v -> val l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + 1); v.map { it / l } }
-                    val diffuse = maxOf(0.0, n[0] * -0.45 + n[1] * 0.48 + n[2] * 0.75) / 0.99
-                    val k = 0.30 + 0.70 * diffuse
-                    paint.color = android.graphics.Color.rgb((0.70 * k * 255).toInt().coerceIn(0, 255), (0.75 * k * 255).toInt().coerceIn(0, 255), (0.80 * k * 255).toInt().coerceIn(0, 255))
-                }
-                c.drawRect(x.toFloat(), y.toFloat(), (x + step).toFloat(), (y + step).toFloat(), paint)
-            }
-            val d = a.resources.displayMetrics.density
-            val lp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND }
-            for (t in a.trails.sortedBy { it.key == a.selectedTrail?.key }) {
-                val isSel = t.key == a.selectedTrail?.key
-                lp.color = com.skigatehud.app.map.TrailLayer.color(t.rating)
-                lp.alpha = if (a.selectedTrail != null && !isSel) 80 else 240
-                lp.strokeWidth = (if (isSel) 9f else 5f) * d
-                for (pts in t.lines) {
-                    val sp = pts.mapNotNull { e -> sm.project(e.east.toFloat(), (g.heightAt(e) ?: 0.0).toFloat(), -e.north.toFloat()) }
-                    if (sp.size < 2) continue
-                    c.drawPath(android.graphics.Path().apply { moveTo(sp[0].x, sp[0].y); sp.drop(1).forEach { lineTo(it.x, it.y) } }, lp)
-                }
-            }
-            ov.draw(c)
-            val note = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.YELLOW; textSize = 12 * d }
-            c.drawText("Software approximation for layout review (the app draws terrain and runs with OpenGL)", 90 * d, ov.height - 6 * d, note)
-            FileOutputStream(File(out, "v6_trailmap_approx" + (if (sel != null) "_selected" else "") + ".png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-    }
-
     @Test fun captureEmptyHome() {
         val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get()
         settle(a)

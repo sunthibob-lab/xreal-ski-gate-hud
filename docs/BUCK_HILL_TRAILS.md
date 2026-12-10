@@ -78,12 +78,15 @@ was last edited in February 2022, so the line may be the old lift's.
 ## 4. What the map shows
 
 * Runs: continuous lines in the usual North American colours (● green, ■ blue, ◆ black,
-  orange for parks, grey for unrated), about 5 dp wide at any zoom; the selected run 9 dp, the
-  others dimmed.
-* Labels: name pills with a dark outline (black runs: white outline and ◆), placed so they never
-  overlap each other or the on-map buttons; labels that don't fit are left out.
+  orange for parks, grey for unrated) with a white casing, 4.5–7 dp wide depending on zoom. The
+  selected run is wider with a glow along its whole line; the others are dimmed (v6.2).
+* Labels (v6.2): every named run that is visible on screen gets a label. A label goes along its own line where the
+  line is straight enough; otherwise it sits beside the line or is a callout with a leader line to the run.
+  Labels never overlap each other, the buttons, the legend or the cards, and are laid out again on every
+  zoom, rotation and tilt. Runs hidden behind terrain are not labelled. A label never moves to a
+  different run: tests check that each label is on (or leads to) its own projected line.
 * Lifts: chairlifts solid with tower dots, rope tows dashed, carpets dotted, each label with a
-  small icon. Legend bottom-left.
+  small icon. The compact legend sits top-left and gives way when a run name needs the space.
 * Selected run card: rating, name, length along the line, drop (only with the built-in lidar;
   otherwise “not measured”), the official-map status, and a details dialog with every note above.
 * Every line is an approximate map position. It is **not** precise enough to navigate or avoid
