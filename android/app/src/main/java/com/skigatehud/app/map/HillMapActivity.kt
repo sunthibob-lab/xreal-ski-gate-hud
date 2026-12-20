@@ -1612,7 +1612,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         val g = terrain.ground
         val sample = if (pts.size > 120) pts.filterIndexed { i, _ -> i % 3 == 0 } else pts
         for (iter in 0 until 16) {
-            val sm = ScreenMath(currentCamera(), FOV, vw.toFloat(), vh.toFloat())
+            val sm = ScreenMath(currentCamera(), FOV, vw.toFloat(), vh.toFloat(), ortho = view2D)
             val pr = sample.map { e -> sm.project(e.east.toFloat(), (g?.heightAt(e) ?: 0.0).toFloat(), -e.north.toFloat()) }
             if (pr.any { it == null }) { camDist = (camDist * 1.12).coerceAtMost(MAX_DIST); continue }
             val mPerPx = 2 * camDist * tanV / vh
@@ -1807,7 +1807,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     // ------------------------------------------------------------------ picking
 
     fun screenMath(): ScreenMath? =
-        if (overlayView.width == 0 || overlayView.height == 0) null else ScreenMath(camera, FOV, overlayView.width.toFloat(), overlayView.height.toFloat())
+        if (overlayView.width == 0 || overlayView.height == 0) null else ScreenMath(camera, FOV, overlayView.width.toFloat(), overlayView.height.toFloat(), ortho = view2D)
 
     /** Terrain point under a screen position, or null (sky, or no terrain). */
     fun groundAt(sx: Float, sy: Float): Enu? {
