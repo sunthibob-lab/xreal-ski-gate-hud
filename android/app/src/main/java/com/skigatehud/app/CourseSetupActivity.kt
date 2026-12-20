@@ -114,6 +114,13 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         private set
     /** Saved file of the course being edited (null = not saved yet). */
     private var savedName: String? = null
+    /**
+     * Alpine Factory mode: editing a virtual indoor course (a visualisation on a made-up slope).
+     * No terrain, no GPS pin, saved to the indoor folder and never selected for Live Run.
+     */
+    var indoor = false
+        private set
+    private var indoorFile: java.io.File? = null
 
     private var orbitYaw = 0.0; private var orbitPitch = 38.0; private var orbitDist = 80.0
     private var orbitCenter = Enu(0.0, 0.0)
@@ -125,8 +132,15 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sel = Storage.selectedCourse(this)
-        if (sel != null) { setCourse(sel, null); savedName = sel.name } else setCourse(GeoCourse("New course", emptyList(), hill = Storage.hillName(this)), defaultOrigin())
+        val indoorName = intent.getStringExtra(EXTRA_INDOOR_FILE)
+        val indoorCourse = indoorName?.let { com.skigatehud.app.indoor.IndoorStore.courseFile(this, it) }
+            ?.let { f -> com.skigatehud.app.indoor.IndoorStore.loadCourse(f)?.let { f to it } }
+        val sel = if (indoorName != null) null else Storage.selectedCourse(this)
+        if (indoorName != null) {
+            indoor = true
+            val (f, c) = indoorCourse ?: (null to com.skigatehud.core.indoor.IndoorCourse.build(com.skigatehud.core.indoor.IndoorCourse.Spec()))
+            indoorFile = f; setCourse(c, com.skigatehud.core.indoor.IndoorCourse.ORIGIN); savedName = f?.let { c.name }
+        } else if (sel != null) { setCourse(sel, null); savedName = sel.name } else setCourse(GeoCourse("New course", emptyList(), hill = Storage.hillName(this)), defaultOrigin())
         buildUi()
         fitView()
         refreshPanel()
@@ -149,6 +163,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
 
     private fun recompute() {
         local = course.gates.map { proj.toLocal(it.point) }
+        if (indoor) { hill = com.skigatehud.core.indoor.IndoorCourse.ground(course); return }
         hill = HillModel.of(course, proj)
         requestTerrain()
     }
@@ -205,6 +220,10 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
 
     fun changeSlope(delta: Double) {
         if (terrain.loaded) { toast("Steepness comes from the terrain data here. The slope setting is used only when terrain can't be loaded."); return }
+        if (indoor) {
+            edit(course.copy(slopeDeg = ((course.slopeDeg ?: 14.0) + delta).coerceIn(com.skigatehud.core.indoor.IndoorCourse.MIN_PITCH_DEG, com.skigatehud.core.indoor.IndoorCourse.MAX_PITCH_DEG)), "slope")
+            return
+        }
         val cur = course.slopeDeg ?: if (hill.source == HillSource.GPS_ALTITUDE) hill.slopeDeg.roundToInt().toDouble() else 15.0 - delta
         edit(course.copy(slopeDeg = (cur + delta).coerceIn(0.0, 45.0)), "slope")
     }
@@ -362,7 +381,8 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         btnLessSteep.isEnabled = !terrain.loaded; btnSteeper.isEnabled = !terrain.loaded
         terrainText.text = terrain.status + if (terrain.loaded) " · tap for sources" else ""
         terrainText.setTextColor(terrain.level.color)
-        statusText.text = (if (terrain.loaded) "Hill: real terrain (± several m)" else "Hill model: ${hill.source.label}") +
+        statusText.text = (if (indoor) "VIRTUAL indoor course · ${(course.slopeDeg ?: 0.0).roundToInt()}° made-up slope · not a facility setup"
+            else if (terrain.loaded) "Hill: real terrain (± several m)" else "Hill model: ${hill.source.label}") +
             (viewerText?.let { " · $it" } ?: "") + if (dirty) " · unsaved changes" else ""
         statusText.setTextColor(if (dirty) Style.YELLOW else Style.DIM)
     }
@@ -470,7 +490,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         }
         camera = currentCamera()
         val viewer = viewerPosition()
-        viewerPin = viewer?.first
+        viewerPin = viewer?.first.takeIf { !indoor }
         val overlay = GeoOverlay(highlightGate = selected, viewer = viewer?.first, viewerAccuracyM = viewer?.second)
         input = SceneInput(course, proj, camera, overlay, ground, terrain.mesh, locked)
         overlayView.invalidate()
@@ -501,6 +521,7 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     private fun reloadTerrain() {
+        if (indoor) return
         val (c, r) = courseArea()
         terrain.request(proj.toGeo(c), maxOf(700.0, r + 400.0), force = true)
     }
@@ -595,6 +616,13 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         if (course.gates.isEmpty()) { toast("Add at least one gate before saving."); return }
         if (name == null && (course.name.isBlank() || course.name == "New course")) { renameDialog(saveAfter = true); return }
         if (name != null) course = course.copy(name = name)
+        if (indoor) {
+            val f = com.skigatehud.app.indoor.IndoorStore.saveCourse(this, course, replacing = indoorFile)
+            indoorFile = f; savedName = course.name; dirty = false
+            refreshPanel()
+            toast("Saved virtual course “${course.name}” (a visualisation, not a facility setup).")
+            return
+        }
         val old = savedName
         val f = Storage.saveCourse(this, course)
         if (old != null && old != course.name) Log.i(LocationHub.TAG, "editor saved as new name (old file kept): ${f.name}")
@@ -612,11 +640,11 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
         AlertDialog.Builder(this).setTitle(if (saveAfter) "Name this course" else "Course name and hill")
             .setView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; val p = Style.dp(ctx, 20); setPadding(p, Style.dp(ctx, 8), p, 0)
-                addView(name); addView(hillIn)
+                addView(name); if (!indoor) addView(hillIn)
             })
             .setPositiveButton(if (saveAfter) "Save" else "OK") { _, _ ->
                 val n = name.text.toString().trim().ifEmpty { "Course " + java.text.SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(java.util.Date()) }
-                edit(course.copy(name = n, hill = hillIn.text.toString().trim().ifEmpty { null }), "rename")
+                edit(course.copy(name = n, hill = if (indoor) com.skigatehud.core.indoor.IndoorCourse.TAG else hillIn.text.toString().trim().ifEmpty { null }), "rename")
                 if (saveAfter) save(n)
             }
             .setNegativeButton("Cancel", null).show()
@@ -644,6 +672,17 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     private fun loadDialog() = confirmDiscard {
+        if (indoor) {
+            val items = com.skigatehud.app.indoor.IndoorStore.listCourses(this).mapNotNull { f -> com.skigatehud.app.indoor.IndoorStore.loadCourse(f)?.let { f to it } }
+            if (items.isEmpty()) { toast("No saved virtual courses yet."); return@confirmDiscard }
+            AlertDialog.Builder(this).setTitle("Load virtual course")
+                .setItems(items.map { (_, c) -> "${c.name}  ·  ${c.gates.size} gates" }.toTypedArray()) { _, i ->
+                    val (f, c) = items[i]
+                    indoorFile = f; setCourse(c, com.skigatehud.core.indoor.IndoorCourse.ORIGIN); savedName = c.name; stopPreview(); addMode = false; fitView(); refreshPanel()
+                }
+                .setNegativeButton("Cancel", null).show()
+            return@confirmDiscard
+        }
         val files = Storage.listCourses(this)
         val courses = files.mapNotNull { f -> Storage.loadCourse(f)?.let { f to it } }
         if (courses.isEmpty()) { toast("No saved courses yet."); return@confirmDiscard }
@@ -657,6 +696,12 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     private fun newDialog() = confirmDiscard {
+        if (indoor) {
+            indoorFile = null
+            setCourse(com.skigatehud.core.indoor.IndoorCourse.build(com.skigatehud.core.indoor.IndoorCourse.Spec(name = "New indoor course")), com.skigatehud.core.indoor.IndoorCourse.ORIGIN)
+            savedName = null; dirty = true; stopPreview(); fitView(); refreshPanel()
+            return@confirmDiscard
+        }
         val f = LocationHub.lastFix
         val gpsOk = f != null && LocationHub.quality().usable
         val options = arrayOf(
@@ -718,6 +763,8 @@ class CourseSetupActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     companion object {
+        /** File name of a virtual Alpine Factory course to edit (IndoorStore); switches the editor to indoor mode. */
+        const val EXTRA_INDOOR_FILE = "com.skigatehud.extra.INDOOR_FILE"
         const val FOV = 50f
         private const val PREVIEW_MPS = 12.0
     }

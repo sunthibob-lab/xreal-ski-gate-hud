@@ -133,5 +133,34 @@
             android:name=".gps.RecordingService"
             android:exported="false"
             android:foregroundServiceType="location" />
+        <!-- Alpine Factory indoor training: used before or after a session only, never on the slope. -->
+        <activity
+            android:name=".indoor.AlpineFactoryActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+        <activity
+            android:name=".indoor.TrainingProfilesActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".indoor.SessionPrepActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".indoor.SessionLogActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".indoor.SessionHistoryActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+        <activity
+            android:name=".indoor.IndoorCourseActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

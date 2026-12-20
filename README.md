@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 6.2 (full-screen mountain map · Buck Hill trail map · redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
+# XREAL Ski HUD — Version 6.3 (Alpine Factory indoor training · full-screen mountain map · Buck Hill trail map · redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,34 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 6.3: Alpine Factory Training (indoor, before/after sessions only)
+
+> ⛔ **The Alpine Factory prohibits cell phones, headphones and other electronic devices while
+> skiing or snowboarding on the slopes.** Use this mode only before or after a session, where
+> staff allow devices. Never use it on the slope.
+
+**ALPINE FACTORY TRAINING** on Home opens a dashboard for indoor revolving-slope training at
+The Alpine Factory (Arden Hills, MN). From there you can:
+- start a training log (a pre-session plan with focus, goals, checklist and instructor notes);
+- choose one of 7 focus profiles with goals you can edit;
+- log a session afterwards: duration, repetitions, what went well, what to improve, instructor
+  feedback, notes and goal ratings;
+- view previous sessions, review performance and see progress charts;
+- design **virtual** red/blue gate courses with a 3D preview.
+
+- **Nothing is measured.** Every number is typed by you and labelled that way. Blank fields stay
+  blank.
+- **Virtual courses are visualisations.** They are not the facility's setup, and the real slope
+  may not be able to reproduce them.
+- The AR preview and glasses calibration open only after a "stationary, permitted area"
+  confirmation.
+- **No equipment integration.** No documented, authorised interface to the slope was found. The
+  app never connects to, controls or changes facility equipment.
+- **Tested** with JVM/Robolectric only (17 new tests). **Not tested** on a device or on the
+  glasses.
+
+Details, sources and the tested/untested list: [docs/ALPINE_FACTORY.md](docs/ALPINE_FACTORY.md).
 
 ## Version 6.2: full-screen mountain map
 

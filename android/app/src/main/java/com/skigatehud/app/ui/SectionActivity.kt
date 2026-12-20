@@ -42,10 +42,12 @@ abstract class SectionActivity : Activity() {
         COURSE("Gate\nEditor", R.drawable.ic_nav_course, R.id.navCourse, CourseSetupActivity::class.java, inRail = false),
         AR_CALIBRATE("AR\nCalibration", R.drawable.ic_glasses, R.id.navArCalibrate, com.skigatehud.app.glasses.ArCalibrationActivity::class.java, inRail = false),
         AR_DIAGNOSTICS("AR\nDiagnostics", R.drawable.ic_glasses, R.id.navArDiagnostics, com.skigatehud.app.glasses.ArDiagnosticsActivity::class.java, inRail = false),
+        /** Alpine Factory indoor training (opened from Home; used before or after a session only). */
+        INDOOR("Alpine Factory", R.drawable.ic_target, R.id.navIndoor, com.skigatehud.app.indoor.AlpineFactoryActivity::class.java, inRail = false),
     }
 
     /** The rail tab highlighted for this screen (AR calibration and diagnostics belong to AR Preview). */
-    private val railSection get() = when (section) { Section.AR_CALIBRATE, Section.AR_DIAGNOSTICS -> Section.AR; else -> section }
+    private val railSection get() = when (section) { Section.AR_CALIBRATE, Section.AR_DIAGNOSTICS -> Section.AR; Section.INDOOR -> Section.HOME; else -> section }
 
     abstract val section: Section
 

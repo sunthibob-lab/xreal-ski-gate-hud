@@ -162,6 +162,7 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
             orientation = LinearLayout.VERTICAL; setPadding(pad, Style.dp(ctx, 16), pad, Style.dp(ctx, 16))
             addView(header)
             addView(top, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 16) })
+            addView(alpineFactoryCard(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
             addView(Style.sectionHeader(ctx, "Status"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 18) })
             addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 8) })
             addView(more.view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Style.dp(ctx, 14) })
@@ -170,6 +171,26 @@ class HomeActivity : SectionActivity(), LocationHub.Listener {
         }
         setSectionContent(ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(content) })
         if (!safetyShown) showSafety()
+    }
+
+    /** Entry to the indoor training mode: a red/blue banner, used before or after a session only. */
+    private fun alpineFactoryCard(): View {
+        val ctx = this
+        return com.skigatehud.app.indoor.IndoorUi.accentCard(this, Style.GATE_RED, 16).apply {
+            id = R.id.btnAlpineFactory
+            isClickable = true; contentDescription = "Alpine Factory Training"
+            setOnClickListener { go(Section.INDOOR) }
+            addView(Style.hbox(ctx).apply {
+                addView(Style.vbox(ctx).apply {
+                    addView(com.skigatehud.app.indoor.IndoorUi.brandMark(ctx))
+                    addView(Style.text(ctx, "ALPINE FACTORY TRAINING", 24f, Style.TEXT, Style.CONDENSED).apply { letterSpacing = 0.03f },
+                        LinearLayout.LayoutParams(-2, -2).apply { topMargin = Style.dp(ctx, 4) })
+                    addView(Style.text(ctx, "Indoor ski-slope training log, focus profiles and virtual courses · before or after your session, never on the slope", 14f, Style.DIM),
+                        LinearLayout.LayoutParams(-2, -2).apply { topMargin = Style.dp(ctx, 2) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Style.text(ctx, "Open ›", 17f, Style.ACCENT, Style.CONDENSED), LinearLayout.LayoutParams(-2, -2).apply { marginStart = Style.dp(ctx, 12) })
+            })
+        }
     }
 
     /** Summary numbers and the latest runs; real recordings only for the totals and bests. */

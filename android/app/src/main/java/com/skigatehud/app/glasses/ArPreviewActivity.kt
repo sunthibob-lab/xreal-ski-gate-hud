@@ -61,6 +61,12 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     var course: GeoCourse? = null; private set
     private var courseFile: File? = null
     var proj = LocalProjection(BuckHill.CENTER); private set
+    /**
+     * Set while showing a virtual Alpine Factory course: a made-up slope (its own pitch), no real
+     * terrain, no GPS viewpoint, and never selected as the hill course.
+     */
+    var indoorGround: com.skigatehud.core.geo.Ground? = null; private set
+    val isIndoor get() = indoorGround != null
     val terrain = TerrainState(this, maxCells = 40) { onTerrain() }
     var viewpoints: List<ArPreview.Viewpoint> = emptyList(); private set
     var vpIndex = 0; private set
@@ -110,12 +116,27 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     private fun loadCourse(i: Intent) {
+        i.getStringExtra(EXTRA_INDOOR_COURSE)?.let { name ->
+            com.skigatehud.app.indoor.IndoorStore.courseFile(this, name)?.let { setIndoorCourse(it); return }
+        }
         val f = i.getStringExtra(HillMapActivity.EXTRA_COURSE_FILE)?.let { File(Storage.coursesDir(this), it) }?.takeIf { it.isFile }
             ?: Storage.selectedCourseFile(this)
         setCourse(f)
     }
 
+    /** Shows a virtual indoor course (visualisation only) on its own made-up slope. */
+    fun setIndoorCourse(f: File) {
+        val c = com.skigatehud.app.indoor.IndoorStore.loadCourse(f)?.takeIf { it.gates.isNotEmpty() } ?: run { setCourse(null); return }
+        course = c; courseFile = f
+        gpsViewpoint = null; vpIndex = 0; yawOffset = 0.0; pitch = -6.0; autoPitch = true
+        proj = LocalProjection(com.skigatehud.core.indoor.IndoorCourse.ORIGIN)
+        indoorGround = com.skigatehud.core.indoor.IndoorCourse.ground(c)
+        viewpoints = ArPreview.viewpoints(c, proj)
+        rebuild()
+    }
+
     fun setCourse(f: File?) {
+        indoorGround = null
         val c = f?.let { Storage.loadCourse(it) }?.takeIf { it.gates.isNotEmpty() }
         course = c; courseFile = f.takeIf { c != null }
         gpsViewpoint = null; vpIndex = 0; yawOffset = 0.0; pitch = -6.0; autoPitch = true
@@ -131,7 +152,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         rebuild()
     }
 
-    private fun onTerrain() { terrain.bind(proj, viewpoint?.pos ?: Enu(0.0, 0.0), 50.0); rebuild() }
+    private fun onTerrain() { if (isIndoor) return; terrain.bind(proj, viewpoint?.pos ?: Enu(0.0, 0.0), 50.0); rebuild() }
 
     // ------------------------------------------------------------------ scene
 
@@ -145,11 +166,11 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
             refresh(); requestRender(); return
         }
         val heading = if (useCompass) orientation?.takeIf { it.ready }?.headingDeg() ?: vp.headingDeg else vp.headingDeg + yawOffset
-        val ground = terrain.ground ?: HillModel.FLAT
+        val ground = indoorGround ?: terrain.ground ?: HillModel.FLAT
         fun build() = ArPreview.build(c, proj, ground, vp.pos, AppPrefs.eyeHeightM, heading, pitch, glassesFovY, 16f / 9f,
             if (AppPrefs.sideBySide) IPD_M else 0f, AppPrefs.calibration)
         var r = build()
-        if (autoPitch && terrain.ground != null) {
+        if (autoPitch && (indoorGround ?: terrain.ground) != null) {
             // Look at the visible gates ahead (their median elevation angle), not at a fixed −6°.
             pitch = ArPreview.suggestedPitchDeg(r.gates, fallbackDeg = pitch); autoPitch = false
             r = build()
@@ -336,6 +357,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
 
     /** Viewpoint at the current GPS position, facing the nearest gate. Labelled with its ± accuracy. */
     fun useGps() {
+        if (isIndoor) { toast("Virtual indoor courses are not placed anywhere real, so there is no GPS viewpoint."); return }
         if (!LocationHub.hasPermission(this)) { Ui.requestLocation(this); return }
         val c = course ?: return
         val f = LocationHub.displayFix() ?: run { toast("No GPS position yet."); return }
@@ -350,6 +372,15 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     }
 
     private fun chooseCourse() {
+        if (isIndoor) {
+            val items = com.skigatehud.app.indoor.IndoorStore.listCourses(this).mapNotNull { f -> com.skigatehud.app.indoor.IndoorStore.loadCourse(f)?.let { f to it } }
+            AlertDialog.Builder(this).setTitle("Virtual indoor course")
+                .setItems((items.map { (_, c) -> "${c.name} · ${c.gates.size} gates" } + "Hill courses instead…").toTypedArray()) { _, i ->
+                    if (i < items.size) setIndoorCourse(items[i].first) else { indoorGround = null; chooseCourse() }
+                }
+                .setNegativeButton("Close", null).show()
+            return
+        }
         val items = Storage.listCourses(this).mapNotNull { f -> Storage.loadCourse(f)?.takeIf { it.gates.isNotEmpty() }?.let { f to it } }
         if (items.isEmpty()) { toast("No saved courses yet: create one in the Course Creator."); return }
         AlertDialog.Builder(this).setTitle("Course for the AR preview")
@@ -362,7 +393,7 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     fun refresh() {
         if (!::courseText.isInitialized) return
         val c = course; val vp = viewpoint; val r = result
-        courseText.text = c?.name ?: "No course"
+        courseText.text = if (c != null && isIndoor) "${c.name} · VIRTUAL INDOOR (not the facility setup)" else c?.name ?: "No course"
         val heading = r?.frame?.camera?.let { cam -> (Math.toDegrees(kotlin.math.atan2((cam.targetX - cam.eyeX).toDouble(), -(cam.targetZ - cam.eyeZ).toDouble())) + 360) % 360 }
         vpText.text = when {
             c == null -> "Save a course in the Course Creator first, then come back here."
@@ -370,6 +401,11 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
             else -> buildString {
                 append(vp.label)
                 if (vp.fromGps) append(vp.accuracyM?.let { String.format(Locale.US, " (GPS ±%.0f m: the view may be off by that much)", it) } ?: " (GPS, accuracy unknown)")
+                if (isIndoor) {
+                    append(String.format(Locale.US, "\nVirtual %.0f° slope: a visualisation, not placed anywhere real", c.slopeDeg ?: 0.0))
+                    heading?.let { append(String.format(Locale.US, "\nEyes %.1f m above the virtual snow", AppPrefs.eyeHeightM)) }
+                    return@buildString
+                }
                 val p = proj.toGeo(vp.pos)
                 append(String.format(Locale.US, "\n%.6f, %.6f", p.lat, p.lon))
                 terrain.ground?.let { g -> (g as? com.skigatehud.core.geo.TerrainGround)?.elevationAt(vp.pos)?.let { append(String.format(Locale.US, " · ground %.1f m", it)) } }
@@ -415,6 +451,10 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
     /** Opens the course in the Course Creator's 3D inspection view. */
     fun inspect() {
         val f = courseFile ?: run { toast("No saved course to inspect."); return }
+        if (isIndoor) {
+            startActivity(Intent(this, com.skigatehud.app.indoor.IndoorCourseActivity::class.java).putExtra(com.skigatehud.app.indoor.IndoorCourseActivity.EXTRA_FILE, f.name))
+            return
+        }
         go(Section.MAP) { putExtra(HillMapActivity.EXTRA_COURSE_FILE, f.name); putExtra(HillMapActivity.EXTRA_INSPECT, true) }
     }
 
@@ -502,6 +542,8 @@ class ArPreviewActivity : SectionActivity(), Choreographer.FrameCallback {
         /** The Unity viewer's application id (unity/XrealSkiGates, Editor/SkiGatesSetup.cs). */
         const val UNITY_PACKAGE = "com.skigatehud.xreal"
         /** Must match GeoViewerApp.ExtraCourseGpx / ExtraEyeHeight in the Unity project. */
+        /** File name of a virtual Alpine Factory course (IndoorStore). */
+        const val EXTRA_INDOOR_COURSE = "com.skigatehud.extra.INDOOR_COURSE"
         const val EXTRA_COURSE_GPX = "com.skigatehud.extra.COURSE_GPX"
         const val EXTRA_EYE_HEIGHT = "com.skigatehud.extra.EYE_HEIGHT_M"
     }
