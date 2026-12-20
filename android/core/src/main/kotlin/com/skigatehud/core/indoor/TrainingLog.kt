@@ -39,16 +39,16 @@ data class TrainingPlan(
     companion object {
         /** Editable; the facility's own instructions come first. */
         val DEFAULT_CHECKLIST = listOf(
-            ChecklistItem("Release form on file (and photo ID if 18+)"),
+            ChecklistItem("Lesson booked (by appointment; drop-ins not permitted)"),
+            ChecklistItem("Release form on file (photo ID if 18+; parent or guardian signs under 18)"),
+            ChecklistItem("Arrive early (site: about 10 min on About Us, at least 15 min in the Terms)"),
             ChecklistItem("Checked in at the front counter"),
-            ChecklistItem("Skis or board, boots and poles (own or rental: ask the facility)"),
-            ChecklistItem("Helmet"),
-            ChecklistItem("Gloves"),
-            ChecklistItem("Comfortable ski clothing"),
-            ChecklistItem("Water"),
-            ChecklistItem("Phone and glasses put away before entering the slope area"),
-        )
-    }
+            ChecklistItem("Boots: your own or the facility's (skis, poles and boards are the facility's; leave yours at home)"),
+            ChecklistItem("Helmet (required; the facility has helmets)"),
+            ChecklistItem("Athletic clothing: long sleeves, long pants, long athletic socks"),
+            ChecklistItem("Water bottle"),
+            ChecklistItem("Phone, headphones and glasses put away before the slope area"),
+        )    }
 }
 
 /**

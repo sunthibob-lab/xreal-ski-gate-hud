@@ -4,8 +4,8 @@ A training log, focus profiles and a virtual-course visualiser for indoor sessio
 revolving ski slopes at **The Alpine Factory** (Arden Hills, Minnesota). Open it from Home:
 **ALPINE FACTORY TRAINING**.
 
-> **The facility prohibits electronic devices while skiing.** The facility's terms say
-> (as quoted in a web search result; see "What was checked"): *"The use of cellular phones,
+> **The facility prohibits electronic devices while skiing.** The facility's Terms and Conditions
+> (footer of [thealpinefactory.com](https://thealpinefactory.com/), read 20 Dec 2026) say: *"The use of cellular phones,
 > headphones or other electronic devices is prohibited while skiing or snowboarding on the
 > slopes."* This mode is built only for **before or after** a session, in an area where staff
 > allow devices. Nothing in it is meant to be used on the slope. Every screen shows this rule.
@@ -59,23 +59,35 @@ authorises access. "Not found" does not prove that no interface exists.
 
 ## Facility facts used, with sources
 
+Read on the facility's own site on 20 Dec 2026: [home page and Terms and Conditions](https://thealpinefactory.com/)
+and [About Us](https://thealpinefactory.com/about). `/terms` and `/faq` do not exist (404); the
+Terms are in the page footer.
+
 | Fact | Source |
 |---|---|
-| Electronic-device rule (quoted above) | thealpinefactory.com terms, as shown in a web search result |
-| Indoor ski/snowboard school on revolving slopes; private and group lessons | [thealpinefactory.com](https://thealpinefactory.com/), [About](https://thealpinefactory.com/about), [Digital Trends](https://www.digitaltrends.com/outdoors/alpine-factory-indoor-ski/), [KARE 11](https://www.kare11.com/article/news/local/kare11-saturday/the-alpine-factory-takes-skiing-indoors/89-456248618) |
-| Instructor supervises and can stop the slope | [Star Tribune](https://www.startribune.com/minnesota-skiers-defy-summer-heat-on-giant-indoor-treadmill-complete-with-fake-snow/436524843), [Press Publications](https://www.presspubs.com/shoreview/news/new-facility-brings-alpine-skiing-indoors/article_fb259520-ed76-11e6-82b3-ffd3bd97f858.html) |
-| Check in at the front counter; signed release on file; photo ID 18+; spectators stay in the viewing area | thealpinefactory.com, as shown in web search results |
-| Location Arden Hills, MN; listed as "open by appointment" | [Family Fun Twin Cities](https://www.familyfuntwincities.com/directory/alpine-factory-arden-hills/), [Minnesota Parent](https://www.minnesotaparent.com/listings/the-alpine-factory/) |
-| Revolving slopes: operator-set speed and pitch, stop control | [OnTheSnow](https://www.onthesnow.co.uk/news/indoor-skiing-on-revolving-ski-slopes/), [Colorado Sun](https://coloradosun.com/2024/03/15/indoor-skiing-snobahn-thornton/), [Gazette](https://gazette.com/2024/02/16/how-one-colorado-company-is-revolutionizing-ski-and-snowboard-training-and-making-it-more-accessible/), [Ultimate Ski Resorts Guide](https://www.ultimateskiresortsguide.com/learn-the-alpine-factory.html) |
+| "The use of cellular phones, headphones or other electronic devices is prohibited while skiing or snowboarding on the slopes." | Terms and Conditions |
+| Signed release on file; photo ID for 18+; a parent or guardian signs under 18; everyone checks in at the front counter | Terms and Conditions |
+| Lessons by appointment only; drop-ins not permitted (About) / walk-ins subject to availability (Terms) | About Us, Terms |
+| Participants enter the slope area only when the lesson begins and the instructor directs them; spectators stay in the viewing area | Terms |
+| Two revolving slopes, up to 3 people each; speed and pitch adjustable; mirror at the bottom; an instructor supervises and can adjust and stop the slopes | About Us |
+| Leave skis, poles and boards at home (the facility's are tuned for the slopes); own boots allowed; helmets required (loaners available); athletic clothing, long sleeves, long pants, long socks; bring water | About Us, Terms |
+| Certified (PSIA-AASI member school) instructors; race training among special programmes | About Us |
+| Revolving slopes in general: operator-set speed and pitch, stop control | [OnTheSnow](https://www.onthesnow.co.uk/news/indoor-skiing-on-revolving-ski-slopes/), [Colorado Sun](https://coloradosun.com/2024/03/15/indoor-skiing-snobahn-thornton/), [Gazette](https://gazette.com/2024/02/16/how-one-colorado-company-is-revolutionizing-ski-and-snowboard-training-and-making-it-more-accessible/) |
+| Background coverage | [Star Tribune](https://www.startribune.com/minnesota-skiers-defy-summer-heat-on-giant-indoor-treadmill-complete-with-fake-snow/436524843), [KARE 11](https://www.kare11.com/article/news/local/kare11-saturday/the-alpine-factory-takes-skiing-indoors/89-456248618), [Digital Trends](https://www.digitaltrends.com/outdoors/alpine-factory-indoor-ski/), [Press Publications](https://www.presspubs.com/shoreview/news/new-facility-brings-alpine-skiing-indoors/article_fb259520-ed76-11e6-82b3-ffd3bd97f858.html) |
 
-### What was checked, and what wasn't
+### Where sources disagree
 
-- **Not read directly:** thealpinefactory.com was blocked by this build environment's network
-  proxy. The facility's own wording above comes from **search-result excerpts** of its pages, not
-  from reading the pages. Check the rules with the facility when you book. They can change.
-- I found no disagreement between sources on the points used. The sources are of different
-  ages (2017 to 2024 press), so details such as hours, prices and lesson formats were left out.
-- The arrival checklist is a reminder that you can edit. It is **not** the facility's policy.
+- **Arrival time:** About Us says *"Arrive about 10 minutes prior"*. The Terms *"strongly
+  recommend"* arriving *"at least 15 minutes prior"*. The checklist shows both.
+- **Walk-ins:** About Us says *"DROP-INS ARE NOT PERMITTED"*. The Terms say walk-in requests are
+  *"subject to availability"*. The checklist says to book.
+- The site lists no gloves requirement, so the checklist no longer includes gloves.
+
+### Notes
+
+- The site says nothing about any data interface, app or telemetry for the slopes.
+- The arrival checklist is an editable reminder built from the pages above. It is **not** the
+  facility's policy, and the rules can change. Check them when you book.
 
 ## Tested vs untested
 

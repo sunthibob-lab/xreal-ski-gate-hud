@@ -18,10 +18,11 @@ object AlpineFactory {
 
     /** Public facts used for the dashboard's "About the facility" card. */
     val FACTS = listOf(
-        "Indoor ski and snowboard school on revolving (moving-surface) slopes.",
-        "Instructor-led: an instructor supervises and can stop the slope.",
-        "Check in at the front counter; a signed release form must be on file.",
-        "Spectators stay in the viewing area, not on the slopes or platforms.",
+        "Two indoor revolving (infinite) slopes, up to 3 people on each at a time.",
+        "Speed and pitch are adjustable; a mirror at the bottom shows your movements.",
+        "An instructor supervises at all times and can adjust and stop the slopes.",
+        "Lessons by appointment only. Check in at the front counter; a signed release must be on file.",
+        "Enter the slope area only when your lesson starts and your instructor directs you; spectators stay in the viewing area.",
     )
 
     /**
