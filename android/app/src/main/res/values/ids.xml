@@ -221,4 +221,9 @@
     <item name="prepDiscussion" type="id" />
     <item name="prepGoals" type="id" />
     <item name="prepNotes" type="id" />
+    <item name="mapBase2D" type="id" />
+    <item name="runCardLocator" type="id" />
+    <item name="runCardWhere" type="id" />
+    <item name="mapOfflineStatus" type="id" />
+    <item name="btnMapCheckUpdates" type="id" />
 </resources>

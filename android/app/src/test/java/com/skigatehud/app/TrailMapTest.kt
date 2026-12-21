@@ -57,6 +57,9 @@ class TrailMapTest {
 
     @After fun tearDown() { LocationHub.resetForTest() }
 
+    /** Lets a button's 0.45 s camera glide finish (v7). */
+    private fun glide() = repeat(50) { org.robolectric.shadows.ShadowLooper.idleMainLooper(16, java.util.concurrent.TimeUnit.MILLISECONDS) }
+
     private fun waitFor(what: String, cond: () -> Boolean) {
         repeat(600) {
             shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
@@ -102,6 +105,7 @@ class TrailMapTest {
         // Picking a run zooms to it, highlights it and shows its card.
         m.findViewById<EditText>(R.id.trailSearch).setText("milk")
         m.findViewById<LinearLayout>(R.id.trailList).getChildAt(0).performClick()
+        glide()
         assertEquals("Milk Run", m.selectedTrail!!.name)
         assertTrue(m.camDist < 700)
         assertEquals(View.VISIBLE, m.findViewById<View>(R.id.runCard).visibility)
@@ -147,9 +151,11 @@ class TrailMapTest {
 
         assertEquals("2D", text(m, R.id.btnMap2D))
         m.findViewById<View>(R.id.btnMap2D).performClick()
+        glide()
         assertTrue(m.view2D)
         assertEquals("3D", text(m, R.id.btnMap2D))
-        assertEquals(0.0, m.camYaw, 1e-9)
+        // v7: the 2D map looks west, so the base area is at the bottom and the runs fill the width.
+        assertEquals(HillMapActivity.MAP_2D_YAW, ((m.camYaw % 360) + 360) % 360, 1e-6)
         val pitch = m.camPitch
         m.tiltBy(20.0)
         assertEquals(pitch, m.camPitch, 1e-9) // tilt locked in 2D

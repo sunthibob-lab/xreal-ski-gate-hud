@@ -108,6 +108,8 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     var lifts: List<DrawnLift> = emptyList(); private set
     /** The run tapped or picked from the list: highlighted, others dimmed. */
     var selectedTrail: DrawnTrail? = null; private set
+    /** True after "Build course" on a run: the run stays highlighted but its card is closed. */
+    private var runCardClosed = false
     var showNames = true; private set
     var showLifts = true; private set
     var shading = true; private set
@@ -146,6 +148,8 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var runCardRating: TextView
     private lateinit var runCardBody: TextView
     private lateinit var runCardNotes: TextView
+    private lateinit var runLocator: RunLocatorView
+    private lateinit var runCardWhere: TextView
     private lateinit var view2DChip: TextView
     private var trailListBox: LinearLayout? = null
     private var trailFilter = ""
@@ -182,6 +186,9 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var hintText: TextView
     private lateinit var gpsText: TextView
     private lateinit var dataText: TextView
+    private lateinit var offlineText: TextView
+    /** Result of the last "Check for updates" in words; null until the user checks (nothing is assumed). */
+    private var updateCheck: String? = null
     private lateinit var nameText: TextView
     private lateinit var statsText: TextView
     private lateinit var gateList: LinearLayout
@@ -228,6 +235,13 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     var showSkiMap = true; private set
     @Volatile private var contourLines: List<MapLine> = emptyList()
     private var contourFor: Any? = null
+    /** 2D trail map base layer (relief, contours, base-area outlines), built for this terrain + map data. */
+    private lateinit var baseMap: TrailBaseMap
+    private var baseFor: Pair<Any?, Any?>? = null
+    /** Lift loading (lower) and upper ends from the lidar, per lift key. */
+    var liftEnds: Map<String, com.skigatehud.core.geo.TrailMapBase.LiftEnds> = emptyMap(); private set
+    /** OSM lift pylons (local metres). */
+    private var pylons: List<Enu> = emptyList()
     /** 3D Mountain: the spot last tapped. */
     var probe: Enu? = null; private set
     /** Course Creator: the preview shown before saving. */
@@ -295,6 +309,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun onTerrainChanged() {
         terrain.bind(proj, Enu(0.0, 0.0), BuckHill.RADIUS_M)
         updateContours()
+        updateBaseMap()
         if (start != null && finish != null && route.size <= 2 && terrain.loaded && course.gates.isEmpty()) recomputeRoute()
         tryPendingTrail()
         updateRunCard()
@@ -314,10 +329,91 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         lifts = TrailLayer.lifts(s.map, proj)
         selectedTrail = selectedTrail?.let { old -> trails.firstOrNull { it.key == old.key } }
         routeTrail = routeTrail?.let { old -> trails.firstOrNull { it.key == old.key } }
+        pylons = s.map.places.filter { it.kind == com.skigatehud.core.geo.PlaceKind.PYLON }.map { proj.toLocal(it.point) }
         fillTrailList()
         updateRunCard()
         tryPendingTrail()
+        updateBaseMap()
+        updateOfflineStatus()
         refresh()
+    }
+
+    /**
+     * Builds the 2D trail map's base layer in the background: shaded relief and contours from the
+     * lidar, OSM trees/buildings/parking/tubing hill/boundary, the base area (the Main Chalet) and
+     * the lift loading points (lower end of each lift line, from the lidar).
+     */
+    private fun updateBaseMap() {
+        val g = terrain.ground ?: return
+        val map = skiMap
+        val key = g to map
+        if (baseFor?.first === g && baseFor?.second === map) return
+        baseFor = key
+        val ls = lifts
+        val trailPts = trails.flatMap { it.lines.flatten() }
+        routeExec.execute {
+            val t0 = System.nanoTime()
+            val relief = com.skigatehud.core.geo.TrailMapBase.relief(g, Enu(0.0, 0.0), BASE_MAP_HALF_M, resM = 1.25)
+            val contours = com.skigatehud.core.geo.Contours.build(g, Enu(0.0, 0.0), BASE_MAP_HALF_M, cellM = 4.0, intervalM = 5.0).filter { it.points.size >= 4 }
+            val features = map.features.map { TrailBaseMap.Feature(it.kind, it.name, it.points.map(proj::toLocal)) }
+            val chalet = features.firstOrNull { it.kind == com.skigatehud.core.geo.FeatureKind.BUILDING && it.name == BASE_BUILDING }
+            val ends = ls.flatMap { l -> l.lines.mapNotNull { line -> com.skigatehud.core.geo.TrailMapBase.liftEnds(line, g)?.let { l.key to it } } }.toMap()
+            val data = TrailBaseMap.Data(relief, features, map.areas.map { a -> a.points.map(proj::toLocal) }, contours,
+                chalet?.let { com.skigatehud.core.geo.TrailMapBase.centroid(it.points) }, chalet?.name,
+                runsCenter = trailPts.takeIf { it.isNotEmpty() }?.let { com.skigatehud.core.geo.TrailMapBase.centroid(it) })
+            Log.i(LocationHub.TAG, String.format(Locale.US, "2D base map: %dx%d relief (%.0f %% covered), %d contours, %d outlines in %.0f ms",
+                relief.width, relief.height, relief.coverage * 100, contours.size, features.size, (System.nanoTime() - t0) / 1e6))
+            main.post { if (!isDestroyed && baseFor === key) { baseMap.data = data; liftEnds = ends; lastKey = emptyList(); updateRunCard(); updateOfflineStatus(); refresh() } }
+        }
+    }
+
+    /**
+     * What the map needs and whether it is on the device. Only facts the app can see: the built-in
+     * lidar and OpenStreetMap copy, a saved download and its date, saved courses. Whether a newer
+     * OpenStreetMap edit exists is unknown until the user checks (needs internet).
+     */
+    fun offlineStatus(): String = buildString {
+        val t = terrain.last
+        append(when {
+            t == null -> "… Terrain: loading"
+            t.builtIn -> "✓ Terrain: built into the app (${t.source}) · works offline"
+            t.complete -> "✓ Terrain: ${t.loaded} tiles saved on this device (${t.source}) · works offline"
+            else -> "! Terrain: ${t.loaded} of ${t.wanted} tiles on this device" + (t.error?.let { " · $it" } ?: "") + " · the rest needs internet"
+        })
+        val st = SkiMapRepository.state
+        val saved = SkiMapRepository.cacheFile(this@HillMapActivity).isFile
+        append('\n').append(when {
+            st.map.isEmpty -> "! Runs & lifts: not on this device yet · needs internet once"
+            saved -> "✓ Runs & lifts: downloaded copy saved on this device · works offline"
+            else -> "✓ Runs & lifts: built into the app (OpenStreetMap, ${SkiMapRepository.BUNDLED_DATE}) · works offline"
+        })
+        st.map.timestamp?.let { append("\n   OpenStreetMap data as of ").append(it.take(10)) }
+        append("\n✓ Trail names and difficulties: built in (checked against the official trail map)")
+        append('\n').append(if (baseMap.data != null) "✓ 2D map: drawn on the device from the data above" else "… 2D map: preparing")
+        val courses = Storage.listCourses(this@HillMapActivity).size
+        append("\n✓ Saved courses: $courses on this device · work offline")
+        append('\n').append(when {
+            st.loading -> "… Checking OpenStreetMap for changes"
+            updateCheck != null -> updateCheck
+            else -> "Updates: not checked yet (needs internet)"
+        })
+    }
+
+    private fun updateOfflineStatus() { if (::offlineText.isInitialized) offlineText.text = offlineStatus() }
+
+    /** Downloads the current OpenStreetMap data and says whether it differs from what the map had. */
+    fun checkForUpdates() {
+        val before = SkiMapRepository.state.map
+        SkiMapRepository.download(this) { s ->
+            updateCheck = when {
+                s.error != null -> "! Update check failed: ${s.error}. The copy on this device is kept."
+                s.map.runs == before.runs && s.map.lifts == before.lifts && s.map.areas == before.areas ->
+                    "✓ Checked just now: runs and lifts are the same as on this device"
+                else -> "✓ Checked just now: newer runs or lifts downloaded and saved (${s.map.runs.size} runs, ${s.map.lifts.size} lifts)"
+            }
+            onSkiMap(s); updateOfflineStatus()
+        }
+        updateOfflineStatus(); refresh()
     }
 
     fun downloadSkiMap() {
@@ -597,6 +693,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         glView = CourseGLView(this)
         glView.attachOnDemand { t: Double -> frame(t) }
         overlayView = MapOverlay(this)
+        baseMap = TrailBaseMap(this) { screenMath() }.apply { id = R.id.mapBase2D; visibility = View.GONE; contentDescription = "2D trail map of Buck Hill" }
         lockOverlay = Style.text(this, getString(R.string.view_moving_lock), 24f, Style.YELLOW, Style.CONDENSED).apply {
             gravity = Gravity.CENTER; setBackgroundColor(Color.BLACK); visibility = View.GONE
         }
@@ -616,9 +713,9 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         fun chip(label: String, onClick: () -> Unit) = glass(Style.text(ctx, label, 14f, Style.TEXT, Style.MEDIUM)).apply {
             isClickable = true; gravity = Gravity.CENTER; minHeight = Style.dp(ctx, 40); setOnClickListener { onClick() }
         }
-        view2DChip = chip("") { set2D(!view2D) }.apply { id = R.id.btnMap2D; contentDescription = "Switch between the 2D top-down map and 3D" }
+        view2DChip = chip("") { animated { set2D(!view2D); resetCamera() } }.apply { id = R.id.btnMap2D; contentDescription = "Switch between the 2D top-down map and 3D" }
         panelChip = chip(if (explore) "☰  Runs" else "Panel") { setPanelOpen(!panelOpen) }.apply { id = R.id.btnMapPanel }
-        val layersChip = chip("Layers") { layersCard.visibility = if (layersCard.visibility == View.VISIBLE) View.GONE else View.VISIBLE; refreshLayerChips(); overlayView.invalidate() }
+        val layersChip = chip("Layers") { layersCard.visibility = if (layersCard.visibility == View.VISIBLE) View.GONE else View.VISIBLE; refreshLayerChips(); updateOfflineStatus(); overlayView.invalidate() }
             .apply { id = R.id.btnMapLayers }
         fullScreenBtn = Style.iconButton(ctx, R.drawable.ic_fullscreen, "Full-screen map", 44) { setFullScreenMap(!fullScreenMap) }.apply { id = R.id.btnMapFullscreen }
         toolRow = Style.hbox(this).apply {
@@ -635,25 +732,33 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             background = Style.rounded(Color.argb(240, 10, 19, 34), 16f, ctx, Style.alpha(Style.STROKE, 220))
             addView(Style.caption(ctx, "Map layers"))
             addView(layerGrid(withIds = true), lp(6))
+            addView(Style.caption(ctx, "Offline map data"), lp(10))
+            offlineText = Style.text(ctx, "", 12f, Style.TEXT).apply { id = R.id.mapOfflineStatus; setLineSpacing(Style.dp(ctx, 2).toFloat(), 1f) }
+            addView(offlineText, lp(4))
+            addView(Style.button(ctx, "Check for updates", null, Style.Kind.QUIET, 40) { checkForUpdates() }
+                .apply { id = R.id.btnMapCheckUpdates; textSize = 13f }, lp(6))
         }
         // Zoom, rotate, reset: round buttons on the right (the same as pinch and twist).
         val controls = Style.vbox(this).apply {
             fun gap() = LinearLayout.LayoutParams(Style.dp(ctx, 44), Style.dp(ctx, 44)).apply { topMargin = Style.dp(ctx, 6) }
-            addView(Style.iconButton(ctx, R.drawable.ic_zoom_in, "Zoom in", 44) { zoomBy(0.75) }.apply { id = R.id.btnMapZoomIn })
-            addView(Style.iconButton(ctx, R.drawable.ic_zoom_out, "Zoom out", 44) { zoomBy(1.33) }.apply { id = R.id.btnMapZoomOut }, gap())
-            addView(Style.iconButton(ctx, R.drawable.ic_rotate_left, "Rotate left", 44) { rotateBy(-20.0) }.apply { id = R.id.btnMapRotateLeft }, gap())
-            addView(Style.iconButton(ctx, R.drawable.ic_rotate_right, "Rotate right", 44) { rotateBy(20.0) }.apply { id = R.id.btnMapRotateRight }, gap())
-            addView(Style.iconButton(ctx, R.drawable.ic_recenter, "Reset view: whole mountain", 44) { backToFullMap() }.apply { id = R.id.btnMapReset }, gap())
+            addView(Style.iconButton(ctx, R.drawable.ic_zoom_in, "Zoom in", 44) { animated { zoomBy(0.75) } }.apply { id = R.id.btnMapZoomIn })
+            addView(Style.iconButton(ctx, R.drawable.ic_zoom_out, "Zoom out", 44) { animated { zoomBy(1.33) } }.apply { id = R.id.btnMapZoomOut }, gap())
+            addView(Style.iconButton(ctx, R.drawable.ic_rotate_left, "Rotate left", 44) { animated { rotateBy(-20.0) } }.apply { id = R.id.btnMapRotateLeft }, gap())
+            addView(Style.iconButton(ctx, R.drawable.ic_rotate_right, "Rotate right", 44) { animated { rotateBy(20.0) } }.apply { id = R.id.btnMapRotateRight }, gap())
+            addView(Style.iconButton(ctx, R.drawable.ic_recenter, "Reset view: whole mountain", 44) { animated { backToFullMap() } }.apply { id = R.id.btnMapReset }, gap())
         }
         val scene = FrameLayout(this).apply {
             addView(glView, FrameLayout.LayoutParams(-1, -1))
+            addView(baseMap, FrameLayout.LayoutParams(-1, -1))
             addView(overlayView, FrameLayout.LayoutParams(-1, -1))
             addView(toolRow, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, Style.dp(ctx, 8), Style.dp(ctx, 8), 0) })
             addView(gpsText, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(Style.dp(ctx, 72), Style.dp(ctx, 14), Style.dp(ctx, 10), 0) })
             addView(hintText, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(Style.dp(ctx, 10), 0, Style.dp(ctx, 10), Style.dp(ctx, 36)) })
             addView(dataText, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, Style.dp(ctx, 6), Style.dp(ctx, 6)) })
             addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply { setMargins(0, 0, Style.dp(ctx, 8), Style.dp(ctx, 36)) })
-            addView(layersCard, FrameLayout.LayoutParams(Style.dp(ctx, 270), -2, Gravity.TOP or Gravity.END).apply { setMargins(0, Style.dp(ctx, 58), Style.dp(ctx, 60), 0) })
+            // Scrolls when the layers and offline-data card is taller than a landscape screen.
+            addView(android.widget.ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(layersCard) },
+                FrameLayout.LayoutParams(Style.dp(ctx, 270), -2, Gravity.TOP or Gravity.END).apply { setMargins(0, Style.dp(ctx, 58), Style.dp(ctx, 60), Style.dp(ctx, 8)) })
             addView(buildRunCard(), FrameLayout.LayoutParams(Style.dp(ctx, 280), -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(Style.dp(ctx, 10), 0, 0, Style.dp(ctx, 10)) })
             if (explore) addView(buildSpotCard(), FrameLayout.LayoutParams(Style.dp(ctx, 280), -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(Style.dp(ctx, 10), 0, 0, Style.dp(ctx, 10)) })
             addView(lockOverlay, FrameLayout.LayoutParams(-1, -1))
@@ -1080,7 +1185,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
                 setOnClickListener {
                     val d = r.drawn
                     if (d == null) toast("${r.title}: on the official trail map, but its line isn't in OpenStreetMap, so it isn't drawn (no position is guessed).")
-                    else selectTrail(d, zoom = true)
+                    else animated { selectTrail(d, zoom = true) }
                 }
             })
         }
@@ -1088,7 +1193,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
 
     /** Highlights a run (others dimmed) and shows its card; null goes back to all runs. */
     fun selectTrail(t: DrawnTrail?, zoom: Boolean = false) {
-        selectedTrail = t
+        selectedTrail = t; runCardClosed = false
         if (t != null && !showSkiMap) showSkiMap = true
         if (t != null && zoom) zoomToTrail(t)
         updateRunCard(); fillTrailList(); refreshCards(); refresh()
@@ -1125,10 +1230,17 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
                 addView(runCardTitle, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 8) })
             })
             addView(runCardBody, lp(6))
+            runLocator = RunLocatorView(ctx).apply { id = R.id.runCardLocator; contentDescription = "Where the run is on the mountain" }
+            runCardWhere = Style.text(ctx, "", 12.5f, Style.DIM).apply { id = R.id.runCardWhere; setLineSpacing(Style.dp(ctx, 1).toFloat(), 1f) }
+            addView(Style.hbox(ctx).apply {
+                gravity = Gravity.TOP
+                addView(runLocator, LinearLayout.LayoutParams(Style.dp(ctx, 76), Style.dp(ctx, 76)))
+                addView(runCardWhere, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 10) })
+            }, lp(8))
             addView(runCardNotes, lp(4))
             addView(Style.hbox(ctx).apply {
-                addView(btn("Zoom", Style.Kind.SECONDARY, R.id.btnRunZoom) { selectedTrail?.let { zoomToTrail(it); refresh() } }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(btn("Full map", Style.Kind.SECONDARY, R.id.btnRunFullMap) { backToFullMap() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
+                addView(btn("Zoom", Style.Kind.SECONDARY, R.id.btnRunZoom) { selectedTrail?.let { animated { zoomToTrail(it) }; refresh() } }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(btn("Full map", Style.Kind.SECONDARY, R.id.btnRunFullMap) { animated { backToFullMap() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 6) })
                 addView(btn("Build course", Style.Kind.PRIMARY, R.id.btnRunBuild) { selectedTrail?.let { buildOnTrail(it) } }, LinearLayout.LayoutParams(0, -2, 1.25f).apply { marginStart = Style.dp(ctx, 6) })
             }, lp(8))
         }
@@ -1152,6 +1264,27 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         append("\n").append(t.statusText)
     }
 
+    /**
+     * Where the run is: top and bottom ground elevation (lidar, NAVD88, no snow), the side of the
+     * ski area, and the lift whose loading point (lower end of its line, from the lidar) is
+     * nearest the run's foot. Only what the data supports; nothing is shown while terrain loads.
+     */
+    fun trailWhere(t: DrawnTrail): String = buildString {
+        val g = terrain.ground
+        val all = trails.flatMap { it.lines.flatten() }
+        val (c, _) = t.bounds()
+        if (all.isNotEmpty()) append(com.skigatehud.core.geo.TrailMapBase.sideOfHill(c, com.skigatehud.core.geo.TrailMapBase.centroid(all)).replaceFirstChar { it.uppercase() })
+        if (g == null || terrain.last?.builtIn != true) return@buildString
+        val m = BuckHillTrails.measure(t.lines) { elevationAt(it) }
+        if (m.topM != null && m.bottomM != null) append(String.format(Locale.US, "\nTop %.0f m · bottom %.0f m above sea level (lidar ground)", m.topM, m.bottomM))
+        val foot = com.skigatehud.core.geo.TrailMapBase.lowestPoint(t.lines) { elevationAt(it) } ?: return@buildString
+        val byKey = lifts.associateBy { it.key }
+        liftEnds.entries.minByOrNull { (_, e) -> hypot(e.bottom.east - foot.east, e.bottom.north - foot.north) }?.let { (k, e) ->
+            val dist = hypot(e.bottom.east - foot.east, e.bottom.north - foot.north)
+            byKey[k]?.let { l -> append(String.format(Locale.US, "\nNearest lift loading: %s (≈%.0f m from the run's foot)", l.name, dist)) }
+        }
+    }
+
     /** Short card text; [trailFacts] has the full wording (details dialog). */
     fun trailSummary(t: DrawnTrail): String = buildString {
         append(String.format(Locale.US, "Length ≈ %.0f m", t.lengthM))
@@ -1172,13 +1305,15 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     private fun updateRunCard() {
         if (!::runCard.isInitialized) return
         val t = selectedTrail
-        runCard.visibility = if (t != null && !locked) View.VISIBLE else View.GONE
+        runCard.visibility = if (t != null && !locked && !runCardClosed) View.VISIBLE else View.GONE
         if (t == null) return
         runCardTitle.text = t.label
         runCardRating.text = "${t.rating.symbol} ${t.rating.label}"
         runCardRating.background = Style.rounded(TrailLayer.color(t.rating), 10f, this, if (t.rating == BuckHillTrails.Rating.BLACK) Color.WHITE else null)
         runCardRating.setTextColor(if (t.rating == BuckHillTrails.Rating.PARK) Color.rgb(30, 20, 5) else Color.WHITE)
         runCardBody.text = trailSummary(t)
+        runCardWhere.text = trailWhere(t)
+        runLocator.set(trails.flatMap { it.lines }, t.lines, TrailLayer.color(t.rating), baseMap.data?.baseArea)
         runCardNotes.text = "Sources, disagreements and details ›"
     }
 
@@ -1215,6 +1350,8 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         val bottom = ends.minByOrNull { it.second }!!.first
         val auto = course.gates.isEmpty()
         start = top; finish = bottom; routeTrail = t; followRuns = true; selectedTrail = t
+        // The run stays highlighted under the course; its card closes so the course has the map.
+        runCardClosed = true
         if (auto) pendingGenerate = true
         afterEndpointChange("start and finish on ${t.label}")
         courseView()
@@ -1574,7 +1711,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
      * the view is filled with ground instead of looking at the data from outside it.
      */
     fun resetCamera() {
-        camYaw = if (view2D) 0.0 else 245.0
+        camYaw = if (view2D) MAP_2D_YAW else 245.0
         // A tall portrait map has room for a steeper view, which shows the hill larger.
         camPitch = if (portrait) 56.0 else 42.0
         fitSkiArea()
@@ -1612,7 +1749,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         val g = terrain.ground
         val sample = if (pts.size > 120) pts.filterIndexed { i, _ -> i % 3 == 0 } else pts
         for (iter in 0 until 16) {
-            val sm = ScreenMath(currentCamera(), FOV, vw.toFloat(), vh.toFloat())
+            val sm = ScreenMath(currentCamera(), FOV, vw.toFloat(), vh.toFloat(), ortho = view2D)
             val pr = sample.map { e -> sm.project(e.east.toFloat(), (g?.heightAt(e) ?: 0.0).toFloat(), -e.north.toFloat()) }
             if (pr.any { it == null }) { camDist = (camDist * 1.12).coerceAtMost(MAX_DIST); continue }
             val mPerPx = 2 * camDist * tanV / vh
@@ -1632,7 +1769,11 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     /** 2D: a north-up map seen straight down (tilt locked); 3D: the usual tilted view. */
     fun set2D(on: Boolean) {
         view2D = on
-        if (on) camYaw = 0.0 else if (camPitch > 80) camPitch = 38.0
+        if (on) camYaw = MAP_2D_YAW else if (camPitch > 80) camPitch = 38.0
+        // 2D is drawn on the CPU (base map + overlay); the GL terrain is hidden, not just covered.
+        baseMap.visibility = if (on) View.VISIBLE else View.GONE
+        glView.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        lastKey = emptyList()
         refresh()
     }
 
@@ -1695,6 +1836,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         val lock = q.usable && kmh != null && kmh >= CourseViewActivity.LOCK_KMH
         if (lock != locked) { locked = lock; lockOverlay.visibility = if (lock) View.VISIBLE else View.GONE }
         if (fitPending && overlayView.width > 0 && trails.isNotEmpty()) { fitPending = false; resetCamera() }
+        stepCamAnim()
         camera = currentCamera()
         updateGps()
         stepSurvey()
@@ -1744,7 +1886,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             input = SceneInput(course, camera, overlay, g, terrain.mesh, locked, (camDist * 2.6).toFloat().coerceAtLeast(900f))
             glView.renderer?.let { it.terrainContours = showContours; it.terrainShading = shading; it.sky = MAP_SKY }
             if (::runCard.isInitialized && runCard.visibility == View.VISIBLE == locked) updateRunCard()
-            glView.requestRender()
+            if (view2D) { baseMap.showContours = showContours; baseMap.showNames = showNames; baseMap.invalidate() } else glView.requestRender()
             overlayView.invalidate()
         }
         Choreographer.getInstance().postFrameCallback(this)
@@ -1807,7 +1949,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
     // ------------------------------------------------------------------ picking
 
     fun screenMath(): ScreenMath? =
-        if (overlayView.width == 0 || overlayView.height == 0) null else ScreenMath(camera, FOV, overlayView.width.toFloat(), overlayView.height.toFloat())
+        if (overlayView.width == 0 || overlayView.height == 0) null else ScreenMath(camera, FOV, overlayView.width.toFloat(), overlayView.height.toFloat(), ortho = view2D)
 
     /** Terrain point under a screen position, or null (sky, or no terrain). */
     fun groundAt(sx: Float, sy: Float): Enu? {
@@ -1886,6 +2028,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
 
     fun onSceneTouch(e: MotionEvent): Boolean {
         if (locked) return true
+        camAnim = null
         lastTouchMs = android.os.SystemClock.uptimeMillis()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -1951,6 +2094,36 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
 
     fun zoomBy(f: Double) { camDist = (camDist * f).coerceIn(25.0, MAX_DIST) }
     fun rotateBy(deg: Double) { camYaw += deg }
+
+    /** A camera move in progress (eased), started by a button or a run picked from the list. */
+    private class CamAnim(val t0: Long, val dur: Long, val c0: Enu, val d0: Double, val y0: Double, val p0: Double,
+                          val c1: Enu, val d1: Double, val y1: Double, val p1: Double)
+    private var camAnim: CamAnim? = null
+
+    /**
+     * Runs [move] (which sets the camera instantly), then glides there from the current view in
+     * about 0.45 s. Gestures stop a glide at once. The public functions themselves stay instant.
+     */
+    fun animated(move: () -> Unit) {
+        val c0 = camCenter; val d0 = camDist; val y0 = camYaw; val p0 = camPitch
+        move()
+        val c1 = camCenter; val d1 = camDist; val y1 = camYaw; val p1 = camPitch
+        if (c0 == c1 && d0 == d1 && y0 == y1 && p0 == p1) return
+        // Turn the short way round.
+        var dy = (y1 - y0) % 360; if (dy > 180) dy -= 360; if (dy < -180) dy += 360
+        camAnim = CamAnim(android.os.SystemClock.uptimeMillis(), 450, c0, d0, y0, p0, c1, d1, y0 + dy, p1)
+        camCenter = c0; camDist = d0; camYaw = y0; camPitch = p0
+    }
+
+    private fun stepCamAnim() {
+        val a = camAnim ?: return
+        val t = ((android.os.SystemClock.uptimeMillis() - a.t0).toDouble() / a.dur).coerceIn(0.0, 1.0)
+        val k = t * t * (3 - 2 * t)
+        camCenter = Enu(a.c0.east + (a.c1.east - a.c0.east) * k, a.c0.north + (a.c1.north - a.c0.north) * k)
+        camDist = kotlin.math.exp(kotlin.math.ln(a.d0) + (kotlin.math.ln(a.d1) - kotlin.math.ln(a.d0)) * k)
+        camYaw = a.y0 + (a.y1 - a.y0) * k; camPitch = a.p0 + (a.p1 - a.p0) * k
+        if (t >= 1.0) camAnim = null
+    }
     fun tiltBy(deg: Double) { if (!view2D) camPitch = (camPitch + deg).coerceIn(12.0, 89.0) }
 
     // ------------------------------------------------------------------ files
@@ -2112,11 +2285,20 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             val runWidth = (4.5f + 2.5f * ((700.0 - camDist) / 500.0).coerceIn(0.0, 1.0).toFloat())
             TrailLayer.drawRuns(canvas, tp, lastScreenRuns, sel?.key, runWidth)
             if (showSkiMap && showLifts) for (l in lifts) TrailLayer.drawLift(canvas, tp, l, at, dim = sel != null)
+            if (showSkiMap && showLifts) drawLiftDetails(canvas, at, sel != null)
             // Legend top-left under the compass: in 3D that is sky or the top of the hill, not the runs.
             var legend = if (showLegend && showSkiMap && sel == null) TrailLayer.legendRect(tp, 10 * d, 78 * d + 50 * d).takeIf { it.bottom < height - 120 * d && it.right < width - 120 * d } else null
             val reserved = ArrayList<RectF>()
             reserved += RectF(6 * d, 8 * d, 72 * d, 72 * d) // compass
             reserved += RectF(6 * d, height - 46 * d, 150 * d, height.toFloat()) // scale bar
+            if (view2D) baseMap.baseLabel?.let { reserved += RectF(it) }
+            // Run names keep clear of the course: gate numbers and the start / finish pins.
+            for (g in course.gates) {
+                val e = proj.toLocal(g.point)
+                val top = sm.project(e.east.toFloat(), ground(e) + GeoSceneBuilder.POLE_M * minOf(gateScale, 4f) + 0.6f, -e.north.toFloat()) ?: continue
+                reserved += RectF(top.x - 12 * d, top.y - 22 * d, top.x + 12 * d, top.y + 2 * d)
+            }
+            for (e in listOfNotNull(start, finish)) at(e, 0f)?.let { reserved += RectF(it.x - 40 * d, it.y - 44 * d, it.x + 40 * d, it.y + 4 * d) }
             // Optional furniture (legend, the timed gesture hint) gives way when a run name would not fit.
             val optional = ArrayList<RectF>()
             legend?.let { optional += it }
@@ -2124,7 +2306,7 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
             (parent as? android.view.ViewGroup)?.let { pg ->
                 for (i in 0 until pg.childCount) {
                     val v = pg.getChildAt(i)
-                    if (v === this || v === glView || v === lockOverlay || v.visibility != View.VISIBLE || v.width == 0 || v.height == 0) continue
+                    if (v === this || v === glView || v === baseMap || v === lockOverlay || v.visibility != View.VISIBLE || v.width == 0 || v.height == 0) continue
                     if (v is TextView && v.text.isNullOrEmpty()) continue
                     val r = RectF(v.left.toFloat(), v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat())
                     if (v === hintText && gestureHint) optional += r else reserved += r
@@ -2194,6 +2376,30 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
         }
 
         /**
+         * OSM lift pylons (small dots) and loading points: the lower end of each lift line, found
+         * from the lidar (so "derived", not a mapped station). Close-up only for the pylons.
+         */
+        private fun drawLiftDetails(c: Canvas, at: (Enu, Float) -> ScreenPt?, dim: Boolean) {
+            val a = if (dim) 120 else 255
+            if (camDist < 600) for (p in pylons) at(p, 0.5f)?.let { s ->
+                fill.color = Color.argb(a, 20, 28, 40); c.drawCircle(s.x, s.y, 3.2f * d, fill)
+                fill.color = Color.argb(a, 255, 255, 255); c.drawCircle(s.x, s.y, 1.8f * d, fill)
+            }
+            for (e in liftEnds.values) {
+                val s = at(e.bottom, 0.5f) ?: continue
+                fill.color = Color.argb(a, 10, 19, 34)
+                c.drawRoundRect(s.x - 5 * d, s.y - 5 * d, s.x + 5 * d, s.y + 5 * d, 2.5f * d, 2.5f * d, fill)
+                stroke.color = Color.argb(a, 255, 255, 255); stroke.strokeWidth = 1.8f * d
+                c.drawRoundRect(s.x - 5 * d, s.y - 5 * d, s.x + 5 * d, s.y + 5 * d, 2.5f * d, 2.5f * d, stroke)
+                fill.color = Color.argb(a, 255, 255, 255)
+                c.drawPath(Path().apply { moveTo(s.x, s.y - 2.8f * d); lineTo(s.x + 2.8f * d, s.y + 2f * d); lineTo(s.x - 2.8f * d, s.y + 2f * d); close() }, fill)
+                stroke.strokeWidth = 2 * d
+                if (camDist < 260 && !dim) text(c, "Load", s.x, s.y + 18 * d, label.apply { textSize = 11 * d })
+                label.textSize = 12 * d
+            }
+        }
+
+        /**
          * Whether terrain hides a ground spot from the camera: samples the sight line from the eye
          * (skipped in near top-down views, where nothing on Buck Hill is hidden).
          */
@@ -2259,6 +2465,15 @@ open class HillMapActivity : SectionActivity(), Choreographer.FrameCallback {
 
     companion object {
         const val SURVEY_TIMEOUT_S = 120
+        /** OSM name of the building the base-area marker sits on. */
+        const val BASE_BUILDING = "Main Chalet"
+        /**
+         * 2D trail map heading: looking west, so the base area (east, at the foot of the runs) is at
+         * the bottom and the summit at the top, and the long east-west runs fill a landscape screen.
+         */
+        const val MAP_2D_YAW = 270.0
+        /** Half-size of the 2D map's relief and contours: the whole built-in lidar square (about 1.2 km), not only the ski area. */
+        const val BASE_MAP_HALF_M = 600.0
         private val routeExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "route").apply { isDaemon = true } }
         const val FOV = 45f
         /** Farthest zoom: beyond this the view would mostly show the edge of the terrain data. */

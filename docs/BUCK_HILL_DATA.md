@@ -130,3 +130,32 @@ and `4342-09-24_d` (x 477 708–478 951).
 
 The USGS data stays the default because it is newer. Switch sources in Settings.
 
+
+## 8. v7: the 2D trail map, the base area and what is derived
+
+**Sources used by the 2D map** (all built in, all work offline):
+
+| Layer | Source | Measured or derived |
+|---|---|---|
+| Relief shading, contours (5 m, bold 25 m) | USGS 3DEP 1 m lidar (2022–23), built-in tiles | Measured ground (no snow, no buildings) |
+| Runs, lifts, pylons | OpenStreetMap (built-in extract, Dec 2026) | Mapped by OSM contributors; positions approximate |
+| Run names and ratings | Official Buck Hill 2025–26 trail map (buckhill.com) | Checked by hand; OSM tags are not trusted for ratings |
+| Woods, buildings, parking, tubing hill, ski-area boundary | OpenStreetMap | Mapped by OSM contributors |
+| Base area marker | OSM building named "Main Chalet" | Its centre |
+| Lift loading points | Lower end of each OSM lift line, on the lidar | **Derived.** OSM has no station objects here. A lift whose ends differ by less than 1 m gets no marker, because the data can't tell which end loads. |
+| Run card: side of the hill | Centre of the run's line relative to the centre of all runs | Derived, in words |
+| Run card: top/bottom elevation, drop | Lidar along the OSM line | Measured ground, no snow |
+| Run card: nearest lift loading | Distance from the run's lowest point to the nearest derived loading point | Derived, rounded |
+
+**Gaps and disagreements (not filled in):**
+* **Dash's Drop and Coyote Cutoff** are on the official 2025–26 map, but OpenStreetMap has no line for them. The app lists them but never draws them at a guessed position.
+* **Run outlines:** OSM has no piste areas (widths) for Buck Hill. Runs are drawn as lines; no boundaries are invented.
+* **Lookout Quad:** the OSM line may still be the old lift's alignment. Not verified on site.
+* **SEO text vs map:** buckhill.com's page description still uses the 2022 run numbering. The app follows the 2025–26 map image (15 trails, 6 parks, 10 lifts).
+* **Terrain parks** change during the season. The site lists "Redtail Ridge park: new park set on 12/5/2026". Features inside a park are not mapped; the park lines are OSM's.
+* This list may not be complete.
+
+**Offline status.** The Layers card reports what is on the device. It cannot know whether OpenStreetMap
+has newer edits without going online. **Check for updates** downloads the data, compares runs, lifts and
+the boundary with the copy in use, and says "same" or "newer data downloaded". If the download fails, it
+says so and keeps the existing copy.

@@ -15,6 +15,10 @@ data class SkiMap(
     val areas: List<SkiArea>,
     /** "OSM data as of …" from the Overpass response, or null. */
     val timestamp: String?,
+    /** Buildings, parking and woods inside a ski-area outline (parking: within 60 m of it). */
+    val features: List<MapFeature> = emptyList(),
+    /** Lift pylons and stations, restaurants and the resort's own point, inside the ski area. */
+    val places: List<MapPlace> = emptyList(),
 ) {
     val isEmpty get() = runs.isEmpty() && lifts.isEmpty() && areas.isEmpty()
 
@@ -57,6 +61,17 @@ data class SkiLift(val osmId: String, val name: String?, val type: String, val p
 
 data class SkiArea(val osmId: String, val name: String?, val points: List<GeoPoint>)
 
+/** What a [MapFeature] outline is, from its OSM tags. */
+enum class FeatureKind { BUILDING, PARKING, WOOD, SLED }
+
+/** A base-area outline from OSM (`building=*`, `amenity=parking`, `natural=wood`, `piste:type=sled`). */
+data class MapFeature(val osmId: String, val kind: FeatureKind, val name: String?, val points: List<GeoPoint>)
+
+enum class PlaceKind { PYLON, STATION, RESTAURANT, RESORT }
+
+/** A point from OSM: lift pylon or station, restaurant, or the resort itself. */
+data class MapPlace(val osmId: String, val kind: PlaceKind, val name: String?, val point: GeoPoint)
+
 /** Reads an Overpass API JSON response (`out geom`). */
 object OverpassParser {
     private val LIFT_TYPES = setOf("cable_car", "gondola", "mixed_lift", "chair_lift", "drag_lift", "t-bar", "j-bar",
@@ -66,11 +81,25 @@ object OverpassParser {
         val root = MiniJson.parse(json) as? Map<*, *> ?: throw MiniJson.ParseException("Not an object")
         val timestamp = (root["osm3s"] as? Map<*, *>)?.get("timestamp_osm_base") as? String
         val runs = ArrayList<SkiRun>(); val lifts = ArrayList<SkiLift>(); val areas = ArrayList<SkiArea>()
+        val features = ArrayList<MapFeature>(); val places = ArrayList<MapPlace>()
         for (el in root["elements"] as? List<*> ?: emptyList<Any>()) {
             val e = el as? Map<*, *> ?: continue
             val type = e["type"] as? String ?: continue
             val id = "$type/${(e["id"] as? Double)?.toLong()}"
             val tags = (e["tags"] as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to v.toString() } ?: emptyMap()
+            if (type == "node") {
+                val lat = e["lat"] as? Double; val lon = e["lon"] as? Double
+                if (lat == null || lon == null) continue
+                val kind = when {
+                    tags["aerialway"] == "pylon" -> PlaceKind.PYLON
+                    tags["aerialway"] == "station" -> PlaceKind.STATION
+                    tags["amenity"] in setOf("restaurant", "cafe", "fast_food") -> PlaceKind.RESTAURANT
+                    tags["leisure"] == "sports_centre" && tags["sport"]?.contains("skiing") == true -> PlaceKind.RESORT
+                    else -> null
+                } ?: continue
+                places += MapPlace(id, kind, tags["name"], GeoPoint(lat, lon))
+                continue
+            }
             val lines: List<List<GeoPoint>> = when (type) {
                 "way" -> listOfNotNull(geometry(e["geometry"]))
                 "relation" -> (e["members"] as? List<*>).orEmpty().mapNotNull { m -> (m as? Map<*, *>)?.let { mm ->
@@ -84,11 +113,40 @@ object OverpassParser {
                     val area = tags["area"] == "yes" || (closed && tags["area"] != "no" && type == "way") || type == "relation" && tags["type"] == "multipolygon"
                     runs += SkiRun(if (lines.size > 1) "$id#$i" else id, name, RunDifficulty.of(tags["piste:difficulty"]), pts, area, tags["piste:grooming"])
                 }
+                tags["piste:type"] == "sled" -> lines.forEach { features += MapFeature(id, FeatureKind.SLED, name, it) }
                 tags["aerialway"] in LIFT_TYPES -> lines.forEach { lifts += SkiLift(id, tags["name"], tags["aerialway"]!!, it) }
                 tags["landuse"] == "winter_sports" -> lines.forEach { areas += SkiArea(id, tags["name"], it) }
+                tags.containsKey("building") -> lines.forEach { features += MapFeature(id, FeatureKind.BUILDING, tags["name"], it) }
+                tags["amenity"] == "parking" -> lines.forEach { features += MapFeature(id, FeatureKind.PARKING, tags["name"], it) }
+                tags["natural"] == "wood" || tags["landuse"] == "forest" -> lines.forEach { features += MapFeature(id, FeatureKind.WOOD, tags["name"], it) }
             }
         }
-        return SkiMap(runs, lifts, areas, timestamp)
+        // Base-area features count only where they belong to the ski area: a download covers a
+        // box that also holds the neighbours' houses.
+        val inArea = { p: GeoPoint, slackM: Double -> areas.any { inside(it.points, p) || (slackM > 0 && distanceM(it.points, p) <= slackM) } }
+        val keptFeatures = if (areas.isEmpty()) emptyList() else features.filter { f ->
+            f.kind == FeatureKind.SLED || inArea(centroid(f.points), if (f.kind == FeatureKind.PARKING) 60.0 else 0.0) }
+        val keptPlaces = if (areas.isEmpty()) emptyList() else places.filter { inArea(it.point, 30.0) }
+        return SkiMap(runs, lifts, areas, timestamp, keptFeatures, keptPlaces)
+    }
+
+    private fun centroid(pts: List<GeoPoint>) = GeoPoint(pts.sumOf { it.lat } / pts.size, pts.sumOf { it.lon } / pts.size)
+
+    /** Point-in-polygon (even-odd) in degrees: fine at ski-area size. */
+    fun inside(poly: List<GeoPoint>, p: GeoPoint): Boolean {
+        var c = false
+        var j = poly.size - 1
+        for (i in poly.indices) {
+            val a = poly[i]; val b = poly[j]
+            if ((a.lat > p.lat) != (b.lat > p.lat) && p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon) c = !c
+            j = i
+        }
+        return c
+    }
+
+    private fun distanceM(poly: List<GeoPoint>, p: GeoPoint): Double {
+        val proj = LocalProjection(p)
+        return Polyline.distanceTo(Enu(0.0, 0.0), poly.map(proj::toLocal))
     }
 
     private fun geometry(g: Any?): List<GeoPoint>? {
@@ -104,7 +162,9 @@ object OverpassParser {
     fun query(s: Double, w: Double, n: Double, e: Double): String {
         val b = String.format(java.util.Locale.US, "(%.5f,%.5f,%.5f,%.5f)", s, w, n, e)
         return "[out:json][timeout:25];(way[\"piste:type\"]$b;relation[\"piste:type\"]$b;way[\"aerialway\"]$b;" +
-            "way[\"landuse\"=\"winter_sports\"]$b;relation[\"landuse\"=\"winter_sports\"]$b;);out tags geom;"
+            "way[\"landuse\"=\"winter_sports\"]$b;relation[\"landuse\"=\"winter_sports\"]$b;" +
+            "way[\"building\"]$b;way[\"amenity\"=\"parking\"]$b;way[\"natural\"=\"wood\"]$b;" +
+            "node[\"aerialway\"~\"^(pylon|station)$\"]$b;node[\"amenity\"~\"^(restaurant|cafe|fast_food)$\"]$b;node[\"leisure\"=\"sports_centre\"]$b;);out tags geom;"
     }
 }
 

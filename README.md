@@ -1,4 +1,4 @@
-# XREAL Ski HUD — Version 6.3 (Alpine Factory indoor training · full-screen mountain map · Buck Hill trail map · redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
+# XREAL Ski HUD — Version 7.0 (Buck Hill 2D trail map + 3D mountain · Alpine Factory indoor training · full-screen mountain map · Buck Hill trail map · redesigned interface · AR hardware validation tools · real ski hill AR course generator · Buck Hill 3D on real lidar)
 
 > ⚠️ **Safety.** Record runs with the device **in a pocket, screen off**, and don't look at a
 > display while skiing.
@@ -7,6 +7,70 @@
 > * Use the 3D course view, the camera preview and the glasses **only while standing still or
 >   after the run**. The course views hide themselves when GPS shows you moving.
 > * Survey or set a course only with the ski area's permission.
+
+## Version 7.0: Buck Hill trail map, 2D and 3D
+
+The Mountain screen now has a real **2D trail map** next to the 3D mountain. Use the **2D / 3D** chip to switch.
+
+![2D trail map of Buck Hill](docs/images/v7_2d_full.png)
+![Milk Run selected](docs/images/v7_2d_milk_run.png)
+![3D mountain](docs/images/v7_3d_full.png)
+![Milk Run selected in 3D](docs/images/v7_3d_milk_run.png)
+![Offline map data](docs/images/v7_2d_offline_status.png)
+![Course on Crossroads in 2D](docs/images/v7_2d_course_on_crossroads.png)
+
+*The 2D images are Robolectric renders at Beam Pro size (914×411 dp). The 2D map is drawn on the CPU, so
+these are the app's own output. The 3D image uses the CPU approximation of the GL terrain shader, as in v6.2.
+None of these are phone captures.*
+
+**2D trail map** (top-down, drawn on the device, no internet):
+* Shaded relief and 5 m contours (bold every 25 m) from the built-in USGS lidar. The relief covers the whole built-in lidar square; beyond it the map is left blank, not guessed.
+* From OpenStreetMap: woods, buildings (named when zoomed in), parking, the tubing hill and the ski-area boundary.
+* Runs in their official colours, with large names that never overlap. Lifts are drawn with their pylons.
+* Each lift's **loading point** is marked. This is *derived*: the lower end of the OSM lift line on the lidar. OSM has no station objects for Buck Hill.
+* A **BASE AREA · Main Chalet** marker on the OSM chalet building, a legend, and a scale bar.
+* The map faces west, so the base sits at the bottom and the long east–west runs fill a landscape screen. Twist or use the rotate buttons to turn it.
+* Drag, pinch and twist work as before. The zoom, rotate, reset and 2D/3D buttons and picking a run from the list now glide (about 0.45 s); touching the map stops a glide.
+
+**Selecting a run (2D or 3D):** the run turns bright and the others dim. The card shows:
+* the official name and rating, length and drop (lidar, no snow);
+* a small locator map of the whole hill with the run highlighted;
+* where it is ("East side of the ski area");
+* top and bottom elevation;
+* the nearest lift loading point.
+
+**Zoom** and **Full map** buttons sit on the card, and search and the scrollable run list work in both modes.
+
+**Offline map data:** the **Layers** card now lists what is on the device:
+* built-in terrain;
+* built-in or downloaded runs and lifts, with the OpenStreetMap data date;
+* the 2D map;
+* saved courses.
+
+**Check for updates** downloads the current OpenStreetMap data and says whether anything changed. Offline, it reports the failure and keeps the copy on the device. The app does not claim that an update exists unless it has checked.
+
+**Course planning on a run:** **Build course** on a run's card still opens the Course Creator with the start at the top and the finish at the bottom of that run. The run stays highlighted under the gates; in v7 its card closes so the course has the map, and run names keep clear of the gates. Designing a course is separate from skiing it: nothing on the map guides a skier.
+
+**Data limits:**
+* Run lines are OpenStreetMap's, checked against the official 2025–26 trail map.
+* Dash's Drop and Coyote Cutoff are on the official map but have no mapped line, so they are listed and never drawn.
+* OSM has no run outlines (widths) or lift-station objects here.
+* The Lookout Quad line may still show the old lift.
+
+Details: [docs/BUCK_HILL_DATA.md](docs/BUCK_HILL_DATA.md) §8.
+
+APKs: `dist/SkiGateHud-v7.0.0-release.apk` (and `-debug`), versionCode 17. Automated results: core 148/148, app 65/65 unit tests pass, lint 0 errors.
+
+**Tested vs not tested (v7):**
+* **Tested (automated, Robolectric at the Beam Pro size):**
+  * the 2D map appears and disappears with the switch;
+  * every mapped run selected in 2D, the unnamed one included: card, locator text, and more than 95 % of the run on screen after the glide;
+  * search and list taps in 2D;
+  * zoom, rotate and reset glides and their end values;
+  * the offline status text, and an update check failing offline without losing data;
+  * a course built on Crossroads in 2D and saved;
+  * core tests on the relief, lift loading ends and base-area data with the real Buck Hill files.
+* **Not tested:** on a real Beam Pro or phone (frame rate, gesture feel, the GL 3D view on hardware), or on the XREAL glasses.
 
 ## Version 6.3: Alpine Factory Training (indoor, before/after sessions only)
 
@@ -700,11 +764,11 @@ compatibility report written before the V2 changes. It has the sources and the r
 
 ## Install
 
-`dist/SkiGateHud-v6.2.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
+`dist/SkiGateHud-v7.0.0-release.apk` (or `-debug`). It is the same APK for the Beam Pro and for
 a GPS phone. It installs over v2.x and keeps your runs and courses.
 
 ```bash
-adb install -r dist/SkiGateHud-v6.2.0-release.apk
+adb install -r dist/SkiGateHud-v7.0.0-release.apk
 ```
 
 The first launch shows a safety notice. Tap the **GPS** tile on Home (or *Quick Start Run*) to
