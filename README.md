@@ -16,6 +16,15 @@ you set. A helper can run the set from the phone or with a keyboard, gamepad or 
 >   people, and it does not judge whether you went round a gate.
 > * Start slowly; take the glasses off if anything feels wrong.
 
+## What changed in v8.2
+
+The hit animation was tuned: each gate now has its own knock strength (30–70°, fixed per gate, so
+the same set always looks the same; not measured); the flash is brighter and lasts 0.4 s while
+staying red or blue; and the panel flutters (its middle bobs up and down a few centimetres a few
+times, settled within a second) as the pole swings. The spring-back is unchanged.
+
+![Six gates in a row, each 0.1 s after its hit (software render)](docs/img/treadmill/knock_per_gate.png)
+
 ## What changed in v8.1
 
 Gates now react as they are hit: a flash in the gate's colour, the inside pole knocking back and
@@ -71,10 +80,11 @@ JVM cannot draw OpenGL. These show what the app draws, not what the glasses show
   JUDGED*. The gate counter is a count of gates that went past, not a score.
 * **Gate hit (v8.1, simulated):** every gate is "hit" on a line **5 m in front of you**, where
   you can still see it (a gate level with you would be beside you, outside the glasses' view).
-  At that moment the gate counter goes up, the gate **flashes in its own colour** (light red or
-  light blue, 0.25 s), its **inside pole knocks back** on a hinge at its base (away from you and
-  a little outward, about 50° at most) and **springs upright** with a damped wobble that settles
-  within about a second, the **panel swings with it**, and a **pole clack** plays, louder in the
+  At that moment the gate counter goes up, the gate **flashes in its own colour** (brighter red
+  or blue, full for 0.06 s then fading, 0.4 s in all), its **inside pole knocks back** on a hinge
+  at its base (away from you and a little outward, 30–70° depending on the gate) and **springs
+  upright** with a damped wobble that settles within about a second, the **panel swings with it
+  and flutters**, and a **pole clack** plays, louder in the
   ear on the gate's side (red/left, blue/right). The app cannot see you, so this is the same
   animation for every gate, not a detected hit. "Haptic light" here means a light flash only:
   no vibration (the Air 2 has no vibration motor).
@@ -126,14 +136,14 @@ background. Use the see-through and transparency tests with the belt stopped. De
 
 ## Install
 
-`dist/SkiGateHud-v8.1.0-release.apk` (or `-debug`). The release APK is signed with the Android
+`dist/SkiGateHud-v8.2.0-release.apk` (or `-debug`). The release APK is signed with the Android
 debug key (prototype only; sign with your own key before sharing). Android 10 (API 29) or newer.
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*,
 then:
 
 ```bash
-adb install -r dist/SkiGateHud-v8.1.0-release.apk
+adb install -r dist/SkiGateHud-v8.2.0-release.apk
 ```
 
 Or copy the APK to the device and open it in the file manager (allow *Install unknown apps*).
@@ -143,9 +153,11 @@ you tap **I understand**. On-device log: `adb logcat -s SkiGateHud`.
 ## Tested and untested
 
 **Tested on the build machine (no phone, Beam Pro or glasses):**
-* Core unit tests, 32: gate hit (pole tips away and outward from a fixed hinge, peaks at
-  40–60° about 0.1 s after the hit, swings past upright once and settles within 1 s; flash stays
-  in the gate's colour and fades in 0.25 s; the panel's ends stay on the two poles; the hit and
+* Core unit tests, 34: gate hit (pole tips away and outward from a fixed hinge, peaks at the
+  gate's own 30–70° about 0.1 s after the hit, swings past upright once and settles within 1 s;
+  knock strengths use the whole range and differ between neighbours; flash stays red or blue
+  even at full brightness and is over in 0.4 s; panel flutter is a few cm, fast and gone after
+  1 s; the panel's ends stay on the two poles and its halves overlap; the hit and
   the gate count happen 5 m in front of the eye; the clack is 120 ms, decays, has no click at the
   end and is louder on the gate's side); gate layout and alternation; gates reaching the viewer exactly one interval
   apart after the lead-in; varied rhythm within ±20 % and repeatable; settings clamped; count-in,

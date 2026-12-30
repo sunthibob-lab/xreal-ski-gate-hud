@@ -11,9 +11,9 @@ class GateHitTest {
     @Test fun knockTipsFastThenSpringsBackUpright() {
         assertEquals(0.0, GateHit.knockAngleDeg(-0.01))
         assertEquals(0.0, GateHit.knockAngleDeg(0.0), 1e-9)
-        val samples = (0..150).map { it / 100.0 }.map { it to GateHit.knockAngleDeg(it) }
+        val samples = (0..150).map { it / 100.0 }.map { it to GateHit.knockAngleDeg(it, 50.0) }
         val peak = samples.maxBy { it.second }
-        assertTrue(peak.second in 40.0..60.0, "peak ${peak.second}")
+        assertEquals(50.0, peak.second, 1.0)
         assertTrue(peak.first in 0.06..0.14, "peak at ${peak.first}")
         assertTrue(samples.any { it.second < -5 }, "springs past upright once")
         assertTrue(samples.filter { it.first >= 1.0 }.all { abs(it.second) < 1.0 }, "settled after 1 s")
@@ -21,11 +21,38 @@ class GateHitTest {
 
     @Test fun flashIsInTheGatesOwnColourAndFades() {
         assertEquals(1f, GateHit.flash(0.0))
-        assertTrue(GateHit.flash(0.1) in 0.1f..0.9f)
+        assertEquals(1f, GateHit.flash(0.05))           // held at full brightness briefly
+        assertTrue(GateHit.flash(0.25) in 0.1f..0.9f)
+        assertTrue(GateHit.flash(0.39) < 0.01f)
         assertEquals(0f, GateHit.flash(GateHit.FLASH_S))
         val red = GateHit.flashColor(GateColor.RED, 1f); val blue = GateHit.flashColor(GateColor.BLUE, 1f)
         assertTrue(red[0] > red[2] && blue[2] > blue[0], "red stays red, blue stays blue")
+        // Even at full flash the lit colour (colour × brightness, clipped at 1) keeps its hue.
+        val k = 0.82f + GateHit.FLASH_BOOST
+        val litR = red.map { minOf(1f, it * k) }; val litB = blue.map { minOf(1f, it * k) }
+        assertTrue(litR[1] < 0.65f * litR[0] && litB[0] < 0.65f * litB[2], "not washed out to white: $litR $litB")
         assertTrue(GateHit.flashColor(GateColor.RED, 0f).contentEquals(SceneStyle.RED))
+    }
+
+    @Test fun eachGateHasItsOwnKnockStrengthBetween30And70Degrees() {
+        val peaks = (0 until 200).map { GateHit.peakDegFor(it) }
+        assertTrue(peaks.all { it in 30.0..70.0 })
+        assertTrue(peaks.min() < 35 && peaks.max() > 65, "uses the whole range")
+        assertTrue(peaks.zipWithNext().count { abs(it.first - it.second) < 1.0 } < 25, "neighbours differ")
+        assertEquals(GateHit.peakDegFor(7), GateHit.peakDegFor(7)) // the same set looks the same every time
+        for (i in 0 until 20) {
+            val p = GateHit.peakDegFor(i)
+            val measured = (0..300).maxOf { GateHit.knockAngleDeg(it / 1000.0, p) }
+            assertEquals(p, measured, 0.5)
+        }
+    }
+
+    @Test fun panelFlutterIsFastSmallAndDiesOut() {
+        val xs = (0..1500).map { GateHit.flutterM(it / 1000.0) }
+        assertTrue(xs.maxOf { abs(it) } in 0.05..GateHit.FLUTTER_M)
+        val crossings = xs.subList(0, 600).zipWithNext().count { (a, b) -> a * b < 0 }
+        assertTrue(crossings >= 6, "flutters several times in 0.6 s ($crossings)")
+        assertTrue(xs.subList(1000, 1501).all { abs(it) < 0.005 }, "settled after 1 s")
     }
 
     @Test fun hingedPoleKeepsItsBaseOnTheHingeAndTipsAwayAndOutward() {
@@ -56,14 +83,21 @@ class GateHitTest {
         // Shortly after, the panel's inside end has swung with the pole (both ends meet the poles).
         repeat(6) { s.update(1.0 / 60) }
         val f2 = SceneBuilder.build(s.snapshot(), 0.0)
-        val panel = f2.boxes.single { it.sy == SceneStyle.PANEL_HEIGHT && it.tiltRad != 0f }
-        val m = Mat4.boxModel(panel)
-        val endA = Mat4.transform(m, -0.5f, 0f, 0f); val endB = Mat4.transform(m, 0.5f, 0f, 0f)
+        // The panel is two halves (for the flutter) that meet in the middle; its outer end stays on
+        // the outside pole and its inner end has swung away with the knocked pole.
+        val halves = f2.boxes.filter { it.sy == SceneStyle.PANEL_HEIGHT && abs(it.cz + g.distanceM.toFloat()) < 2.5f }
+        assertEquals(2, halves.size)
+        val ends = halves.flatMap { h -> val m = Mat4.boxModel(h); listOf(Mat4.transform(m, -0.5f, 0f, 0f), Mat4.transform(m, 0.5f, 0f, 0f)) }
         val outerX = (g.centerX + kotlin.math.sign(g.centerX) * g.widthM / 2).toFloat()
-        val nearOuter = listOf(endA, endB).minBy { abs(it[0] - outerX) }
+        val nearOuter = ends.minBy { abs(it[0] - outerX) }
         assertEquals(outerX, nearOuter[0], 0.12f); assertEquals(-g.distanceM.toFloat(), nearOuter[2], 0.12f)
-        val other = if (nearOuter === endA) endB else endA
-        assertTrue(other[2] < -g.distanceM.toFloat() - 0.3f, "inside end swung away with the pole")
+        assertTrue(ends.minOf { it[2] } < -g.distanceM.toFloat() - 0.3f, "inside end swung away with the pole")
+        // The two halves overlap in the middle: no gap.
+        val outerHalf = halves.minBy { abs(it.cx - outerX) }; val innerHalf = halves.maxBy { abs(it.cx - outerX) }
+        fun ends(b: BoxItem) = Mat4.boxModel(b).let { m -> listOf(Mat4.transform(m, -0.5f, 0f, 0f), Mat4.transform(m, 0.5f, 0f, 0f)) }
+        val outerTip = ends(outerHalf).maxBy { abs(it[0] - outerX) }
+        val innerTip = ends(innerHalf).minBy { abs(it[0] - outerX) }
+        assertTrue(abs(innerTip[0] - outerX) < abs(outerTip[0] - outerX), "halves overlap")
         assertEquals(1, snap.gatesPassed)
     }
 
@@ -89,7 +123,7 @@ class GateHitTest {
         while (s.gatesPassed < 1) s.update(1.0 / 240)
         val hitT = s.elapsedSeconds
         val r = PreviewRenderer(1280, 720)
-        val times = listOf(-0.15, 0.0, 0.05, 0.11, 0.2, 0.32, 0.5)
+        val times = listOf(-0.15, 0.0, 0.05, 0.11, 0.2, 0.32, 0.5, 0.8)
         val strip = java.awt.image.BufferedImage(640 * 4, 360 * 2, java.awt.image.BufferedImage.TYPE_INT_RGB)
         val g2 = strip.createGraphics()
         val session2 = TreadmillSession(TreadmillSettings(secondsBetweenGates = 2.0, countInSeconds = 3))
@@ -104,6 +138,22 @@ class GateHitTest {
         }
         g2.dispose()
         ImageIO.write(strip, "png", File(dir, "knock_filmstrip.png"))
+
+        // Six consecutive gates, each at its peak (0.1 s after its hit): the knock differs per gate.
+        val peaks = java.awt.image.BufferedImage(640 * 3, 360 * 2, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g4 = peaks.createGraphics()
+        val s4 = TreadmillSession(TreadmillSettings(secondsBetweenGates = 2.0, countInSeconds = 3, gateCount = 10))
+        s4.start(); while (s4.status != TreadmillStatus.RUNNING) s4.update(1.0 / 60)
+        for (k in 0 until 6) {
+            while (s4.gatesPassed < k + 1) s4.update(1.0 / 240)
+            val t0 = s4.elapsedSeconds
+            while (s4.elapsedSeconds < t0 + 0.1) s4.update(1.0 / 240)
+            g4.drawImage(r.renderFrame(SceneBuilder.build(s4.snapshot(), 0.0)), (k % 3) * 640, (k / 3) * 360, 640, 360, null)
+            g4.color = java.awt.Color.YELLOW; g4.font = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 24)
+            g4.drawString(String.format(java.util.Locale.US, "gate %d · peak %.0f°", k + 1, GateHit.peakDegFor(k)), (k % 3) * 640 + 16, (k / 3) * 360 + 340)
+        }
+        g4.dispose()
+        ImageIO.write(peaks, "png", File(dir, "knock_per_gate.png"))
 
         // The hit at the chosen 5 m, scene only (no HUD).
         val cmp = java.awt.image.BufferedImage(640 * 4, 360, java.awt.image.BufferedImage.TYPE_INT_RGB)

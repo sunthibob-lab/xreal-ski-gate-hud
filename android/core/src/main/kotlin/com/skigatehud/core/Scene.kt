@@ -112,8 +112,10 @@ object SceneBuilder {
             } else {
                 val flash = GateHit.flash(sinceHit)
                 val col = GateHit.flashColor(g.color, flash)
-                val intensity = 0.82f + 0.5f * flash
-                addGate(boxes, g, intensity, col, col, knockDeg = GateHit.knockAngleDeg(sinceHit),
+                val intensity = 0.82f + GateHit.FLASH_BOOST * flash
+                addGate(boxes, g, intensity, col, col,
+                    knockDeg = GateHit.knockAngleDeg(sinceHit, GateHit.peakDegFor(g.index)),
+                    flutterM = GateHit.flutterM(sinceHit).toFloat(),
                     onlyKnockedPole = fromEye < NEAR_CUT_M)
             }
         }
@@ -134,7 +136,7 @@ object SceneBuilder {
         out: MutableList<BoxItem>, g: Gate, intensity: Float,
         poleColor: FloatArray, panelColor: FloatArray,
         poleHeight: Float = SceneStyle.POLE_HEIGHT, panelHeight: Float = SceneStyle.PANEL_HEIGHT,
-        knockDeg: Double = 0.0, onlyKnockedPole: Boolean = false,
+        knockDeg: Double = 0.0, flutterM: Float = 0f, onlyKnockedPole: Boolean = false,
     ) {
         val z = (-g.distanceM).toFloat()
         val half = (g.widthM / 2).toFloat()
@@ -144,7 +146,7 @@ object SceneBuilder {
         val innerX = cx - outward * half
         val outerX = cx + outward * half
         val panelY = poleHeight - panelHeight / 2 - 0.05f
-        val knocked = knockDeg != 0.0 && g.color != GateColor.FINISH
+        val knocked = (knockDeg != 0.0 || flutterM != 0f) && g.color != GateColor.FINISH
         if (knocked) out += hingedPole(innerX, z, poleHeight, t, knockDeg, outward, poleColor, intensity)
         if (onlyKnockedPole) return
         if (!knocked) out += BoxItem(innerX, poleHeight / 2, z, t, poleHeight, t, poleColor[0], poleColor[1], poleColor[2], intensity)
@@ -154,15 +156,31 @@ object SceneBuilder {
                 panelColor[0], panelColor[1], panelColor[2], intensity * 0.9f)
             return
         }
-        // Panel from the outside pole (fixed) to the same height along the tipped inside pole.
+        // Panel from the outside pole (fixed) to the same height along the tipped inside pole, in two
+        // halves whose shared middle moves up and down: the flutter. Both ends stay on the poles.
         val u = poleAxis(knockDeg, outward)
+        val ax = outerX; val ay = panelY; val az = z
         val bx = innerX + u[0] * panelY; val by = u[1] * panelY; val bz = z + u[2] * panelY
-        val dx = bx - outerX; val dy = by - panelY; val dz = bz - z
+        val mx = (ax + bx) / 2; val my = (ay + by) / 2 + flutterM; val mz = (az + bz) / 2
+        out += segment(ax, ay, az, mx, my, mz, t / 2, panelHeight, panelColor, intensity * 0.9f)
+        out += segment(bx, by, bz, mx, my, mz, t / 2, panelHeight, panelColor, intensity * 0.9f)
+    }
+
+    /**
+     * A flat panel piece of [height] from pole point a to the panel's middle m: trimmed by [trim]
+     * at the pole end, and 2 cm past the middle so the two halves overlap without a gap.
+     */
+    private fun segment(ax: Float, ay: Float, az: Float, mx: Float, my: Float, mz: Float, trim: Float,
+                        height: Float, color: FloatArray, intensity: Float): BoxItem {
+        val dx = mx - ax; val dy = my - ay; val dz = mz - az
         val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-        val tilt = kotlin.math.asin((dy / len).coerceIn(-1f, 1f))
-        val yaw = kotlin.math.atan2(-dz, dx)
-        out += BoxItem((outerX + bx) / 2, (panelY + by) / 2, (z + bz) / 2, len - t, panelHeight, 0.04f,
-            panelColor[0], panelColor[1], panelColor[2], intensity * 0.9f, yawRad = yaw, tiltRad = tilt)
+        val ux = dx / len; val uy = dy / len; val uz = dz / len
+        val start = trim; val end = len + 0.02f
+        val c = (start + end) / 2
+        val tilt = kotlin.math.asin(uy.coerceIn(-1f, 1f))
+        val yaw = kotlin.math.atan2(-uz, ux)
+        return BoxItem(ax + ux * c, ay + uy * c, az + uz * c, end - start, height, 0.04f,
+            color[0], color[1], color[2], intensity, yawRad = yaw, tiltRad = tilt)
     }
 
     /** Yaw and tilt of a pole tipped by [deg] away from the eye and towards [outward]. */
