@@ -16,6 +16,19 @@ you set. A helper can run the set from the phone or with a keyboard, gamepad or 
 >   people, and it does not judge whether you went round a gate.
 > * Start slowly; take the glasses off if anything feels wrong.
 
+## What changed in v8.3
+
+**Slalom poles instead of GS gates.** Each gate is now a single round turning pole, 1.8 m tall
+(about a real slalom pole), red on the left and blue on the right, alternating, at the gate
+offset from the centre. The GS panel is gone, and with it the v8.2 panel flutter. The next
+pole has a **white cap** on its top 22 cm (it still pulses slightly). The hit is the same: the
+pole flashes in its own colour, knocks back on its base hinge (30–70°, per gate) and springs
+upright, with the clack on its side. Poles are drawn 7 cm thick (real ones are about 3 cm) so a
+pole 40 m away is still about 2 px wide; "round" is three thin square prisms turned 30° apart.
+The finish gate keeps its two white poles and yellow banner.
+
+![Slalom poles in the app; the red pole was just hit (canvas renderer on the build machine)](docs/img/treadmill/v8_treadmill_gate_hit_knock.png)
+
 ## What changed in v8.2
 
 The hit animation was tuned: each gate now has its own knock strength (30–70°, fixed per gate, so
@@ -65,8 +78,9 @@ branch. Installing v8.0 over v7 leaves the v7 run and course files on the device
 JVM cannot draw OpenGL. These show what the app draws, not what the glasses show.*
 
 **How it works**
-* Gates alternate **red on the left, blue on the right** and come straight at a fixed viewpoint
-  (eye height 1.5 m). The first gate is always at least 12 m away at "go".
+* Gates are **single slalom poles** (1.8 m, round, since v8.3) alternating **red on the left,
+  blue on the right**, and come straight at a fixed viewpoint (eye height 1.5 m). The next pole
+  has a white cap. The first gate is always at least 12 m away at "go".
 * **Time between gates** (0.6–3.0 s, 0.1 s steps) is the main setting. The virtual gates are 7 m
   apart, so the rhythm sets how fast they approach (1.2 s ≈ 21 km/h). That is **not your belt
   speed**; the app does not know the belt speed.
@@ -83,8 +97,7 @@ JVM cannot draw OpenGL. These show what the app draws, not what the glasses show
   At that moment the gate counter goes up, the gate **flashes in its own colour** (brighter red
   or blue, full for 0.06 s then fading, 0.4 s in all), its **inside pole knocks back** on a hinge
   at its base (away from you and a little outward, 30–70° depending on the gate) and **springs
-  upright** with a damped wobble that settles within about a second, the **panel swings with it
-  and flutters**, and a **pole clack** plays, louder in the
+  upright** with a damped wobble that settles within about a second, and a **pole clack** plays, louder in the
   ear on the gate's side (red/left, blue/right). The app cannot see you, so this is the same
   animation for every gate, not a detected hit. "Haptic light" here means a light flash only:
   no vibration (the Air 2 has no vibration motor).
@@ -136,14 +149,14 @@ background. Use the see-through and transparency tests with the belt stopped. De
 
 ## Install
 
-`dist/SkiGateHud-v8.2.0-release.apk` (or `-debug`). The release APK is signed with the Android
+`dist/SkiGateHud-v8.3.0-release.apk` (or `-debug`). The release APK is signed with the Android
 debug key (prototype only; sign with your own key before sharing). Android 10 (API 29) or newer.
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*,
 then:
 
 ```bash
-adb install -r dist/SkiGateHud-v8.2.0-release.apk
+adb install -r dist/SkiGateHud-v8.3.0-release.apk
 ```
 
 Or copy the APK to the device and open it in the file manager (allow *Install unknown apps*).
@@ -153,11 +166,12 @@ you tap **I understand**. On-device log: `adb logcat -s SkiGateHud`.
 ## Tested and untested
 
 **Tested on the build machine (no phone, Beam Pro or glasses):**
-* Core unit tests, 34: gate hit (pole tips away and outward from a fixed hinge, peaks at the
-  gate's own 30–70° about 0.1 s after the hit, swings past upright once and settles within 1 s;
-  knock strengths use the whole range and differ between neighbours; flash stays red or blue
-  even at full brightness and is over in 0.4 s; panel flutter is a few cm, fast and gone after
-  1 s; the panel's ends stay on the two poles and its halves overlap; the hit and
+* Core unit tests, 34: slalom poles (a single round 1.8 m rod per gate, thin, at the gate's
+  offset; white cap only on the next pole; no panels); gate hit (pole tips away and outward
+  from its base, which stays put, peaks at the gate's own 30–70° about 0.1 s after the hit,
+  swings past upright once and settles within 1 s; knock strengths use the whole range and
+  differ between neighbours; flash stays red or blue even at full brightness and is over in
+  0.4 s; the hit and
   the gate count happen 5 m in front of the eye; the clack is 120 ms, decays, has no click at the
   end and is louder on the gate's side); gate layout and alternation; gates reaching the viewer exactly one interval
   apart after the lead-in; varied rhythm within ±20 % and repeatable; settings clamped; count-in,

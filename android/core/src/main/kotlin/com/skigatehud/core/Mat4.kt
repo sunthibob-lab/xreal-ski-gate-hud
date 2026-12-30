@@ -53,10 +53,16 @@ object Mat4 {
         return out
     }
 
-    /** Model matrix T * Ry(yaw) * Rz(tilt) * S mapping a unit cube (-0.5..0.5) onto [box]. */
+    /** Model matrix T * Ry(yaw) * Rz(tilt) * Ry(spin) * S mapping a unit cube (-0.5..0.5) onto [box]. */
     fun boxModel(box: BoxItem, out: FloatArray = FloatArray(16)): FloatArray {
         identity(out)
-        if (box.yawRad == 0f && box.tiltRad == 0f) {
+        if (box.spinRad != 0f) {
+            val ry = { a: Float -> identity().also { val c = kotlin.math.cos(a); val s = kotlin.math.sin(a); it[0] = c; it[2] = -s; it[8] = s; it[10] = c } }
+            val rz = identity().also { val c = kotlin.math.cos(box.tiltRad); val s = kotlin.math.sin(box.tiltRad); it[0] = c; it[1] = s; it[4] = -s; it[5] = c }
+            val sc = identity().also { it[0] = box.sx; it[5] = box.sy; it[10] = box.sz }
+            val m = multiply(multiply(ry(box.yawRad), rz), multiply(ry(box.spinRad), sc))
+            m.copyInto(out)
+        } else if (box.yawRad == 0f && box.tiltRad == 0f) {
             out[0] = box.sx; out[5] = box.sy; out[10] = box.sz
         } else {
             val c = kotlin.math.cos(box.yawRad); val s = kotlin.math.sin(box.yawRad)

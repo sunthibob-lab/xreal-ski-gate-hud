@@ -6,8 +6,8 @@ import kotlin.math.sin
 
 /**
  * The simulated "hit" every gate plays as it crosses the hit line ([TreadmillCourse.HIT_ZONE_M]
- * in front of the eye): a flash in the gate's own colour and the inside pole knocking back on its
- * hinge (30–70°, different for each gate), then springing upright, while the panel flutters. Nothing is detected: the app cannot see you, so every gate does
+ * in front of the eye): a flash in the gate's own colour and the slalom pole knocking back on its
+ * hinge (30–70°, different for each gate), then springing upright. Nothing is detected: the app cannot see you, so every gate does
  * this at its time.
  */
 object GateHit {
@@ -24,10 +24,6 @@ object GateHit {
     const val FLASH_BOOST = 0.6f
     /** How much the pole tips outward (sideways) for each unit it tips away from you. */
     const val OUTWARD_SHARE = 0.45
-    /** Panel flutter: how far its middle moves up/down at first (m), its period and decay (s). */
-    const val FLUTTER_M = 0.09
-    const val FLUTTER_PERIOD_S = 0.15
-    const val FLUTTER_DECAY_S = 0.3
 
     /** Peak of exp(−t/decay)·sin(2πt/period), so a swing can be scaled to a chosen peak angle. */
     private val SWING_PEAK: Double = (1..2000).maxOf { k ->
@@ -59,12 +55,6 @@ object GateHit {
         if (t < 0.06) return 1f
         val k = 1 - (t - 0.06) / (FLASH_S - 0.06)
         return (k * k * (3 - 2 * k)).toFloat()
-    }
-
-    /** Vertical offset of the panel's middle at [t] seconds after the hit, metres. */
-    fun flutterM(t: Double): Double {
-        if (t < 0 || t > 1.5) return 0.0
-        return FLUTTER_M * exp(-t / FLUTTER_DECAY_S) * sin(2 * PI * t / FLUTTER_PERIOD_S)
     }
 
     /** The gate's colour lightened towards a glowing tint of itself by [flash]; the hue stays. */

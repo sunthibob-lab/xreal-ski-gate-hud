@@ -47,28 +47,40 @@ class GateHitTest {
         }
     }
 
-    @Test fun panelFlutterIsFastSmallAndDiesOut() {
-        val xs = (0..1500).map { GateHit.flutterM(it / 1000.0) }
-        assertTrue(xs.maxOf { abs(it) } in 0.05..GateHit.FLUTTER_M)
-        val crossings = xs.subList(0, 600).zipWithNext().count { (a, b) -> a * b < 0 }
-        assertTrue(crossings >= 6, "flutters several times in 0.6 s ($crossings)")
-        assertTrue(xs.subList(1000, 1501).all { abs(it) < 0.005 }, "settled after 1 s")
-    }
+    private fun ends(b: BoxItem) = Mat4.boxModel(b).let { m -> Mat4.transform(m, 0f, -0.5f, 0f) to Mat4.transform(m, 0f, 0.5f, 0f) }
 
-    @Test fun hingedPoleKeepsItsBaseOnTheHingeAndTipsAwayAndOutward() {
-        val h = 2.4f
-        for (outward in floatArrayOf(-1f, 1f)) {
-            val b = SceneBuilder.hingedPole(-0.6f, -20f, h, 0.16f, 50.0, outward, SceneStyle.RED, 1f)
-            val m = Mat4.boxModel(b)
-            val base = Mat4.transform(m, 0f, -0.5f, 0f); val top = Mat4.transform(m, 0f, 0.5f, 0f)
-            assertEquals(-0.6f, base[0], 1e-4f); assertEquals(0f, base[1], 1e-4f); assertEquals(-20f, base[2], 1e-4f)
-            assertTrue(top[2] < -20f - 1f, "tips away from the eye")
-            assertTrue((top[0] + 0.6f) * outward > 0.3f, "and outward")
-            assertEquals(h * kotlin.math.cos(Math.toRadians(50.0)).toFloat(), top[1], 1e-3f)
+    @Test fun poleIsARound18mRodThatTipsOnItsBaseAwayAndOutward() {
+        for (outward in floatArrayOf(-1f, 1f)) for (deg in listOf(0.0, 50.0)) {
+            val out = ArrayList<BoxItem>()
+            SceneBuilder.addPole(out, -1.3f, -20f, deg, outward, 1f, SceneStyle.RED, cap = false)
+            assertEquals(3, out.size)                                   // three prisms 30° apart = round
+            assertEquals(listOf(0.0, 30.0, 60.0), out.map { Math.toDegrees(it.spinRad.toDouble()).let { d -> Math.round(d).toDouble() } })
+            for (b in out) {
+                val (base, top) = ends(b)
+                assertEquals(-1.3f, base[0], 1e-4f); assertEquals(0f, base[1], 1e-4f); assertEquals(-20f, base[2], 1e-4f)
+                assertEquals(SceneStyle.POLE_HEIGHT * kotlin.math.cos(Math.toRadians(deg)).toFloat(), top[1], 1e-3f)
+                if (deg > 0) {
+                    assertTrue(top[2] < -20f - 0.8f, "tips away from the eye")
+                    assertTrue((top[0] + 1.3f) * outward > 0.2f, "and outward")
+                }
+                assertTrue(b.sx < 0.08f && b.sz < 0.08f, "thin like a slalom pole")
+            }
         }
     }
 
-    @Test fun hitHappensFiveMetresAheadAndCountsTheGate() {
+    @Test fun nextPoleHasAWhiteCapOnTop() {
+        val s = TreadmillSession(TreadmillSettings(secondsBetweenGates = 1.0)).snapshot()
+        val frame = SceneBuilder.build(s, 0.0)
+        val next = s.nextGate!!
+        val white = frame.boxes.filter { it.r == SceneStyle.WHITE[0] && it.g == SceneStyle.WHITE[1] && abs(it.cz + next.distanceM.toFloat()) < 0.01f }
+        assertEquals(3, white.size)
+        white.forEach { assertEquals(SceneStyle.POLE_HEIGHT - SceneStyle.CAP_HEIGHT / 2, it.cy, 1e-4f); assertEquals(next.centerX.toFloat(), it.cx, 1e-4f) }
+        // Other gates have no cap, and nobody has a panel any more: every gate box is a thin rod.
+        val gateBoxes = frame.boxes.filter { it.sy > 0.5f || it.sy == SceneStyle.CAP_HEIGHT }
+        assertTrue(gateBoxes.all { it.sx < 0.08f })
+    }
+
+    @Test fun hitHappensFiveMetresAheadAndKnocksThePole() {
         val s = TreadmillSession(TreadmillSettings(countInSeconds = 3))
         var hitAt: Double? = null
         s.onGatePassed = { if (hitAt == null) hitAt = s.distanceM }
@@ -78,27 +90,12 @@ class GateHitTest {
         val frame = SceneBuilder.build(snap, 0.0)
         val g = s.course.gates[0]
         assertEquals(TreadmillCourse.HIT_ZONE_M, g.distanceM - (-frame.camera.eyeZ), 0.2, "hit line is 5 m in front of the eye")
-        // The knocked pole and its panel are drawn with a tilt.
-        assertTrue(frame.boxes.count { it.tiltRad != 0f && abs(it.cz + g.distanceM.toFloat()) < 1.5f } >= 1)
-        // Shortly after, the panel's inside end has swung with the pole (both ends meet the poles).
-        repeat(6) { s.update(1.0 / 60) }
-        val f2 = SceneBuilder.build(s.snapshot(), 0.0)
-        // The panel is two halves (for the flutter) that meet in the middle; its outer end stays on
-        // the outside pole and its inner end has swung away with the knocked pole.
-        val halves = f2.boxes.filter { it.sy == SceneStyle.PANEL_HEIGHT && abs(it.cz + g.distanceM.toFloat()) < 2.5f }
-        assertEquals(2, halves.size)
-        val ends = halves.flatMap { h -> val m = Mat4.boxModel(h); listOf(Mat4.transform(m, -0.5f, 0f, 0f), Mat4.transform(m, 0.5f, 0f, 0f)) }
-        val outerX = (g.centerX + kotlin.math.sign(g.centerX) * g.widthM / 2).toFloat()
-        val nearOuter = ends.minBy { abs(it[0] - outerX) }
-        assertEquals(outerX, nearOuter[0], 0.12f); assertEquals(-g.distanceM.toFloat(), nearOuter[2], 0.12f)
-        assertTrue(ends.minOf { it[2] } < -g.distanceM.toFloat() - 0.3f, "inside end swung away with the pole")
-        // The two halves overlap in the middle: no gap.
-        val outerHalf = halves.minBy { abs(it.cx - outerX) }; val innerHalf = halves.maxBy { abs(it.cx - outerX) }
-        fun ends(b: BoxItem) = Mat4.boxModel(b).let { m -> listOf(Mat4.transform(m, -0.5f, 0f, 0f), Mat4.transform(m, 0.5f, 0f, 0f)) }
-        val outerTip = ends(outerHalf).maxBy { abs(it[0] - outerX) }
-        val innerTip = ends(innerHalf).minBy { abs(it[0] - outerX) }
-        assertTrue(abs(innerTip[0] - outerX) < abs(outerTip[0] - outerX), "halves overlap")
         assertEquals(1, snap.gatesPassed)
+        repeat(6) { s.update(1.0 / 60) }
+        val pole = SceneBuilder.build(s.snapshot(), 0.0).boxes.filter { abs(ends(it).first[2] + g.distanceM.toFloat()) < 0.01f && abs(ends(it).first[0] - g.centerX.toFloat()) < 0.01f }
+        assertEquals(3, pole.size)
+        pole.forEach { assertTrue(it.tiltRad > Math.toRadians(15.0).toFloat(), "knocked back") }
+        assertTrue(pole[0].r > pole[0].b, "still red while it flashes")
     }
 
     @Test fun clackIsShortLoudAtTheStartAndQuietAtTheEnd() {

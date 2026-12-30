@@ -30,8 +30,7 @@ class SceneProjectionTest {
             val s = TreadmillSession(TreadmillSettings(secondsBetweenGates = interval, offset = offset)).snapshot()
             val vp = viewProj(SceneBuilder.build(s, 0.0).camera)
             val g = s.nextGate!!
-            for (side in listOf(-1, 1)) {
-                val px = (g.centerX + side * g.widthM / 2).toFloat()
+            for (px in listOf(g.centerX.toFloat())) {
                 val top = toScreen(vp, px, SceneStyle.POLE_HEIGHT, (-g.distanceM).toFloat())
                 val bottom = toScreen(vp, px, 0f, (-g.distanceM).toFloat())
                 // The first gate may sit beyond the drawn range at slow rhythms; when drawn, it is on screen.

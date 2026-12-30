@@ -7,8 +7,8 @@ import kotlin.math.cos
 enum class GateColor { RED, BLUE, FINISH }
 
 /**
- * One gate: two vertical poles [widthM] apart, centred on [centerX] (metres, − = left of the
- * viewer, + = right), with a horizontal panel between them. [distanceM] is how far ahead of the
+ * One gate. Slalom gates are drawn as a single turning pole at [centerX] (metres, − = left of
+ * the viewer, + = right); [widthM] is used only for the finish gate (two poles and a banner). [distanceM] is how far ahead of the
  * viewer the gate starts; on the treadmill the gates move towards the viewer, the viewer does not move.
  */
 data class Gate(
