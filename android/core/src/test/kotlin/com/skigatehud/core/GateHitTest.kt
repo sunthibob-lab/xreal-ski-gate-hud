@@ -49,20 +49,28 @@ class GateHitTest {
 
     private fun ends(b: BoxItem) = Mat4.boxModel(b).let { m -> Mat4.transform(m, 0f, -0.5f, 0f) to Mat4.transform(m, 0f, 0.5f, 0f) }
 
-    @Test fun poleIsARound18mRodThatTipsOnItsBaseAwayAndOutward() {
+    @Test fun poleIsARound18mRodOnADarkHingeAndTipsAwayAndOutward() {
         for (outward in floatArrayOf(-1f, 1f)) for (deg in listOf(0.0, 50.0)) {
             val out = ArrayList<BoxItem>()
             SceneBuilder.addPole(out, -1.3f, -20f, deg, outward, 1f, SceneStyle.RED, cap = false)
-            assertEquals(3, out.size)                                   // three prisms 30° apart = round
-            assertEquals(listOf(0.0, 30.0, 60.0), out.map { Math.toDegrees(it.spinRad.toDouble()).let { d -> Math.round(d).toDouble() } })
-            for (b in out) {
+            assertEquals(6, out.size)                                   // hinge + pole, each three prisms 30° apart = round
+            val (hinge, pole) = out.partition { it.r == SceneStyle.HINGE[0] }
+            assertEquals(3, hinge.size)
+            assertEquals(listOf(0.0, 30.0, 60.0), pole.map { Math.round(Math.toDegrees(it.spinRad.toDouble())).toDouble() })
+            val hh = SceneStyle.HINGE_HEIGHT
+            for (b in hinge) {                                          // the hinge stays upright on the snow
                 val (base, top) = ends(b)
-                assertEquals(-1.3f, base[0], 1e-4f); assertEquals(0f, base[1], 1e-4f); assertEquals(-20f, base[2], 1e-4f)
-                assertEquals(SceneStyle.POLE_HEIGHT * kotlin.math.cos(Math.toRadians(deg)).toFloat(), top[1], 1e-3f)
+                assertEquals(0f, base[1], 1e-4f); assertEquals(hh, top[1], 1e-4f); assertEquals(-1.3f, top[0], 1e-4f)
+                assertTrue(b.sx > SceneStyle.POLE_DIAMETER * 0.85f, "hinge is wider than the pole")
+            }
+            for (b in pole) {
+                val (base, top) = ends(b)
+                assertEquals(-1.3f, base[0], 1e-4f); assertEquals(hh, base[1], 1e-4f); assertEquals(-20f, base[2], 1e-4f)
+                assertEquals(hh + (SceneStyle.POLE_HEIGHT - hh) * kotlin.math.cos(Math.toRadians(deg)).toFloat(), top[1], 1e-3f)
                 if (deg > 0) {
                     assertTrue(top[2] < -20f - 0.8f, "tips away from the eye")
                     assertTrue((top[0] + 1.3f) * outward > 0.2f, "and outward")
-                }
+                } else assertEquals(SceneStyle.POLE_HEIGHT, top[1], 1e-4f)
                 assertTrue(b.sx < 0.08f && b.sz < 0.08f, "thin like a slalom pole")
             }
         }
@@ -75,8 +83,8 @@ class GateHitTest {
         val white = frame.boxes.filter { it.r == SceneStyle.WHITE[0] && it.g == SceneStyle.WHITE[1] && abs(it.cz + next.distanceM.toFloat()) < 0.01f }
         assertEquals(3, white.size)
         white.forEach { assertEquals(SceneStyle.POLE_HEIGHT - SceneStyle.CAP_HEIGHT / 2, it.cy, 1e-4f); assertEquals(next.centerX.toFloat(), it.cx, 1e-4f) }
-        // Other gates have no cap, and nobody has a panel any more: every gate box is a thin rod.
-        val gateBoxes = frame.boxes.filter { it.sy > 0.5f || it.sy == SceneStyle.CAP_HEIGHT }
+        // Other gates have no cap, and nobody has a panel any more: every gate box above the hinge is a thin rod.
+        val gateBoxes = frame.boxes.filter { it.r != SceneStyle.HINGE[0] && (it.sy > 0.5f || it.sy == SceneStyle.CAP_HEIGHT) }
         assertTrue(gateBoxes.all { it.sx < 0.08f })
     }
 
@@ -92,7 +100,7 @@ class GateHitTest {
         assertEquals(TreadmillCourse.HIT_ZONE_M, g.distanceM - (-frame.camera.eyeZ), 0.2, "hit line is 5 m in front of the eye")
         assertEquals(1, snap.gatesPassed)
         repeat(6) { s.update(1.0 / 60) }
-        val pole = SceneBuilder.build(s.snapshot(), 0.0).boxes.filter { abs(ends(it).first[2] + g.distanceM.toFloat()) < 0.01f && abs(ends(it).first[0] - g.centerX.toFloat()) < 0.01f }
+        val pole = SceneBuilder.build(s.snapshot(), 0.0).boxes.filter { it.r != SceneStyle.HINGE[0] && abs(ends(it).first[2] + g.distanceM.toFloat()) < 0.01f && abs(ends(it).first[0] - g.centerX.toFloat()) < 0.01f }
         assertEquals(3, pole.size)
         pole.forEach { assertTrue(it.tiltRad > Math.toRadians(15.0).toFloat(), "knocked back") }
         assertTrue(pole[0].r > pole[0].b, "still red while it flashes")
@@ -113,6 +121,16 @@ class GateHitTest {
 
     @Test fun writeKnockFilmstripAndClackWav() {
         val dir = File(System.getProperty("preview.dir") ?: "build/preview").apply { mkdirs() }
+        // Close-up for checking the pole look (not the in-app view): upright red, capped blue,
+        // red knocked at 45°, from 4 m away at 0.9 m height.
+        run {
+            val boxes = ArrayList<BoxItem>()
+            SceneBuilder.addPole(boxes, -0.9f, -4f, 0.0, -1f, 0.82f, SceneStyle.RED, cap = false)
+            SceneBuilder.addPole(boxes, 0f, -4f, 0.0, 1f, 0.95f, SceneStyle.BLUE, cap = true)
+            SceneBuilder.addPole(boxes, 0.9f, -4f, 45.0, 1f, 0.82f, SceneStyle.RED, cap = false)
+            val f = SceneFrame(CameraPose(0f, 0.9f, 0f, 0f, 0.9f, -4f), boxes)
+            ImageIO.write(PreviewRenderer(1280, 720).renderFrame(f), "png", File(dir, "pole_closeup.png"))
+        }
         File(dir, "gate_clack.wav").writeBytes(ClackSound.wav(0f))
         File(dir, "gate_clack_left.wav").writeBytes(ClackSound.wav(-1f))
         val s = TreadmillSession(TreadmillSettings(secondsBetweenGates = 2.0, countInSeconds = 3))

@@ -62,6 +62,13 @@ object SceneStyle {
      * still about 2 px wide instead of under 1 px.
      */
     const val POLE_DIAMETER = 0.07f
+    /**
+     * The hinge at the base of each pole: a short dark block that stays upright; the pole pivots
+     * at its top. Dark grey shows faintly (or not at all) on see-through glasses.
+     */
+    const val HINGE_HEIGHT = 0.14f
+    const val HINGE_DIAMETER = 0.11f
+    val HINGE = floatArrayOf(0.30f, 0.30f, 0.33f)
     /** The white band at the top of the next pole, metres. */
     const val CAP_HEIGHT = 0.22f
     /** Finish gate: two white poles and a banner (kept from the panel gates). */
@@ -137,20 +144,24 @@ object SceneBuilder {
     }
 
     /**
-     * One slalom pole hinged at (x, 0, z), [deg] tipped away from the eye and towards [outward]
-     * (0 = upright). Round: three square prisms turned 30° apart about the pole's own axis make a
-     * 12-sided outline. With [cap] its top [SceneStyle.CAP_HEIGHT] is white (the next gate).
+     * One slalom pole at (x, z): a dark hinge block from the snow to [SceneStyle.HINGE_HEIGHT],
+     * and the pole above it, pivoting at the hinge top, [deg] tipped away from the eye and towards
+     * [outward] (0 = upright). The whole pole is [SceneStyle.POLE_HEIGHT] tall when upright. Round:
+     * three square prisms turned 30° apart about their own axis make a 12-sided outline. With
+     * [cap] its top [SceneStyle.CAP_HEIGHT] is white (the next gate).
      */
     fun addPole(out: MutableList<BoxItem>, x: Float, z: Float, deg: Double, outward: Float,
                 intensity: Float, color: FloatArray, cap: Boolean) {
-        val h = SceneStyle.POLE_HEIGHT
-        val bodyH = if (cap) h - SceneStyle.CAP_HEIGHT else h
-        roundRod(out, x, z, 0f, bodyH, SceneStyle.POLE_DIAMETER, deg, outward, color, intensity)
-        if (cap) roundRod(out, x, z, bodyH, h, SceneStyle.POLE_DIAMETER * 1.05f, deg, outward, SceneStyle.WHITE, 1f)
+        val hinge = SceneStyle.HINGE_HEIGHT
+        val len = SceneStyle.POLE_HEIGHT - hinge
+        val bodyLen = if (cap) len - SceneStyle.CAP_HEIGHT else len
+        roundRod(out, x, 0f, z, 0f, hinge, SceneStyle.HINGE_DIAMETER, 0.0, outward, SceneStyle.HINGE, 0.9f)
+        roundRod(out, x, hinge, z, 0f, bodyLen, SceneStyle.POLE_DIAMETER, deg, outward, color, intensity)
+        if (cap) roundRod(out, x, hinge, z, bodyLen, len, SceneStyle.POLE_DIAMETER * 1.05f, deg, outward, SceneStyle.WHITE, 1f)
     }
 
-    /** A round rod from [from] to [to] metres along a pole hinged at (x, 0, z) and tipped by [deg]. */
-    private fun roundRod(out: MutableList<BoxItem>, x: Float, z: Float, from: Float, to: Float, dia: Float,
+    /** A round rod from [from] to [to] metres along a pole pivoting at (x, y0, z) and tipped by [deg]. */
+    private fun roundRod(out: MutableList<BoxItem>, x: Float, y0: Float, z: Float, from: Float, to: Float, dia: Float,
                          deg: Double, outward: Float, color: FloatArray, intensity: Float) {
         val (yaw, tilt) = knockAngles(deg, outward)
         val u = poleAxis(deg, outward)
@@ -158,7 +169,7 @@ object SceneBuilder {
         // A square of side s turned 0/30/60°: flats at s/2, corners at 0.71 s; s = 0.85 d averages d.
         val side = dia * 0.85f
         for (k in 0 until 3) {
-            out += BoxItem(x + u[0] * mid, u[1] * mid, z + u[2] * mid, side, to - from, side,
+            out += BoxItem(x + u[0] * mid, y0 + u[1] * mid, z + u[2] * mid, side, to - from, side,
                 color[0], color[1], color[2], intensity, yawRad = yaw, tiltRad = tilt,
                 spinRad = (k * PI / 6).toFloat())
         }

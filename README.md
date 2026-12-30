@@ -16,6 +16,15 @@ you set. A helper can run the set from the phone or with a keyboard, gamepad or 
 >   people, and it does not judge whether you went round a gate.
 > * Start slowly; take the glasses off if anything feels wrong.
 
+## What changed in v8.4
+
+Each pole now stands on a **dark hinge**: a short dark-grey block (14 cm tall, 11 cm wide) at the
+base that stays upright, with the pole pivoting at its top when it is knocked, like a real
+slalom hinge. The whole pole is still 1.8 m tall and drawn 7 cm thick. Dark grey shows only
+faintly on see-through glasses (dark is close to transparent there); that is untested.
+
+![Close-up: upright red, next (white cap) blue, knocked red, each on its hinge (software render)](docs/img/treadmill/pole_closeup.png)
+
 ## What changed in v8.3
 
 **Slalom poles instead of GS gates.** Each gate is now a single round turning pole, 1.8 m tall
@@ -78,7 +87,7 @@ branch. Installing v8.0 over v7 leaves the v7 run and course files on the device
 JVM cannot draw OpenGL. These show what the app draws, not what the glasses show.*
 
 **How it works**
-* Gates are **single slalom poles** (1.8 m, round, since v8.3) alternating **red on the left,
+* Gates are **single slalom poles** (1.8 m, round, since v8.3; on a dark hinge, since v8.4) alternating **red on the left,
   blue on the right**, and come straight at a fixed viewpoint (eye height 1.5 m). The next pole
   has a white cap. The first gate is always at least 12 m away at "go".
 * **Time between gates** (0.6–3.0 s, 0.1 s steps) is the main setting. The virtual gates are 7 m
@@ -149,14 +158,14 @@ background. Use the see-through and transparency tests with the belt stopped. De
 
 ## Install
 
-`dist/SkiGateHud-v8.3.0-release.apk` (or `-debug`). The release APK is signed with the Android
+`dist/SkiGateHud-v8.4.0-release.apk` (or `-debug`). The release APK is signed with the Android
 debug key (prototype only; sign with your own key before sharing). Android 10 (API 29) or newer.
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*,
 then:
 
 ```bash
-adb install -r dist/SkiGateHud-v8.3.0-release.apk
+adb install -r dist/SkiGateHud-v8.4.0-release.apk
 ```
 
 Or copy the APK to the device and open it in the file manager (allow *Install unknown apps*).
@@ -167,8 +176,8 @@ you tap **I understand**. On-device log: `adb logcat -s SkiGateHud`.
 
 **Tested on the build machine (no phone, Beam Pro or glasses):**
 * Core unit tests, 34: slalom poles (a single round 1.8 m rod per gate, thin, at the gate's
-  offset; white cap only on the next pole; no panels); gate hit (pole tips away and outward
-  from its base, which stays put, peaks at the gate's own 30–70° about 0.1 s after the hit,
+  offset, on a wider dark hinge that stays upright; white cap only on the next pole; no
+  panels); gate hit (pole tips away and outward, pivoting at the top of the hinge, peaks at the gate's own 30–70° about 0.1 s after the hit,
   swings past upright once and settles within 1 s; knock strengths use the whole range and
   differ between neighbours; flash stays red or blue even at full brightness and is over in
   0.4 s; the hit and
