@@ -37,7 +37,7 @@ object AppPrefs {
     @Volatile var glassesMethod = com.skigatehud.core.TransparencyTest.Method.GL_BLACK; private set
     /** Last treadmill settings used. */
     @Volatile var treadmill = TreadmillSettings(); private set
-    /** Short beep when each gate reaches you, and on the count-in. */
+    /** Pole clack when each gate is hit, and beeps on the count-in. */
     @Volatile var beep = true; private set
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)

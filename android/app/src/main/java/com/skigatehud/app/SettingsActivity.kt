@@ -42,7 +42,7 @@ class SettingsActivity : SectionActivity() {
             Style.button(this, label, null, Style.Kind.QUIET, 50) { onClick() }.apply { this.id = id; textSize = 15f }
         val left = Style.vbox(this).apply {
             addView(section("Treadmill", beepChip,
-                Style.text(ctx, "A short beep on the count-in and as each virtual gate reaches you. It marks the rhythm only; nothing is measured.", 13f, Style.DIM)))
+                Style.text(ctx, "A beep on the count-in, and a pole clack as each virtual gate is hit (5 m ahead of you, on the gate\u2019s side). Every gate plays the same simulated hit, with a flash and the pole knocking back; nothing is measured or detected.", 13f, Style.DIM)))
             addView(section("Glasses output", stereoChip,
                 Style.text(ctx, "Side-by-side only helps if the glasses are switched to their 3D (SBS) display mode; untested on hardware.", 13f, Style.DIM),
                 Style.caption(ctx, "Eye height (calibration pattern)"), eyeRow,
@@ -76,7 +76,7 @@ class SettingsActivity : SectionActivity() {
             chip.background = Style.rounded(if (value) Style.alpha(Style.BLUE, 60) else Style.SURFACE2, 14f, this, if (value) Style.BLUE else null)
         }
         on(stereoChip, AppPrefs.sideBySide, "Side-by-side 3D")
-        on(beepChip, AppPrefs.beep, "Gate beep")
+        on(beepChip, AppPrefs.beep, "Gate sounds")
         eyeValue.text = String.format(Locale.US, "%.1f m", AppPrefs.eyeHeightM)
     }
 }

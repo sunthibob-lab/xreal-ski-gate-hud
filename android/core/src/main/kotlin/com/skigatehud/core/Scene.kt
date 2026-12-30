@@ -73,55 +73,118 @@ object SceneStyle {
 
 /**
  * Converts a [TreadmillSnapshot] into a renderer-agnostic [SceneFrame].
- * World space: +X right, +Y up, the viewer looks towards −Z. The viewer stays at the origin
- * (head-relative, no tracking); gate distance d ahead maps to z = −(d − travelled).
+ * World space: +X right, +Y up, the viewer looks towards −Z. Gates sit at z = −distance and the eye
+ * moves along −Z (head-relative, no tracking): the scene is what a fixed viewer would see.
  */
 object SceneBuilder {
-    /** Gates nearer than this (metres ahead) are no longer drawn. */
+    /**
+     * Gates nearer to the eye than this are no longer drawn: closer, a whole gate would fill the
+     * view and cover the HUD. The knocked pole is the exception (see [KNOCKED_POLE_CUT_M]).
+     */
     const val NEAR_CUT_M = 1.5
+    /** The knocked inside pole stays visible down to this distance from the eye. */
+    const val KNOCKED_POLE_CUT_M = 0.4
 
-    fun build(s: TreadmillSnapshot, animTimeSeconds: Double): SceneFrame {
+    fun build(s: TreadmillSnapshot, animTimeSeconds: Double, hitZoneM: Double = TreadmillCourse.HIT_ZONE_M): SceneFrame {
         val d = s.distanceM
         val course = s.course
-        val camera = CameraPose(0f, SceneStyle.EYE_HEIGHT, (-d).toFloat(), 0f, 1.0f, (-(d + 20.0)).toFloat())
+        // The eye sits HIT_ZONE_M behind the hit line, so a gate is hit (sound, flash, knock)
+        // while it is still in front of you and visible.
+        val eyeZ = -(d - hitZoneM)
+        val camera = CameraPose(0f, SceneStyle.EYE_HEIGHT, eyeZ.toFloat(), 0f, 1.0f, (eyeZ - 20.0).toFloat())
         val ahead = minOf(SceneStyle.VIEW_AHEAD_M, TreadmillCourse.SPACING_M * TreadmillCourse.GATES_AHEAD + 1.0)
+        val v = s.settings.approachMps
 
         val boxes = ArrayList<BoxItem>(64)
-        addSnowMarkers(boxes, course, d, ahead)
+        addSnowMarkers(boxes, course, d - hitZoneM, ahead)
 
         val pulse = (0.85 + 0.15 * sin(animTimeSeconds * 2 * PI * 1.2)).toFloat()
         for (g in course.gates) {
-            val rel = g.distanceM - d
-            // A gate is dropped just before it reaches you: closer than this it would fill the view
-            // (and cover the HUD) while telling you nothing new.
-            if (rel < NEAR_CUT_M || rel > ahead) continue
-            val isNext = s.nextGate?.index == g.index
-            addGate(boxes, g, if (isNext) pulse else 0.82f, SceneStyle.colorOf(g.color), SceneStyle.colorOf(g.color))
-            if (isNext) addTargetBar(boxes, g)
+            val fromEye = g.distanceM - d + hitZoneM
+            if (fromEye < KNOCKED_POLE_CUT_M || fromEye > ahead) continue
+            val hit = d >= g.distanceM
+            val sinceHit = if (hit) (d - g.distanceM) / v else -1.0
+            if (!hit) {
+                if (fromEye < NEAR_CUT_M) continue
+                val isNext = s.nextGate?.index == g.index
+                addGate(boxes, g, if (isNext) pulse else 0.82f, SceneStyle.colorOf(g.color), SceneStyle.colorOf(g.color))
+                if (isNext) addTargetBar(boxes, g)
+            } else {
+                val flash = GateHit.flash(sinceHit)
+                val col = GateHit.flashColor(g.color, flash)
+                val intensity = 0.82f + 0.5f * flash
+                addGate(boxes, g, intensity, col, col, knockDeg = GateHit.knockAngleDeg(sinceHit),
+                    onlyKnockedPole = fromEye < NEAR_CUT_M)
+            }
         }
         val f = course.finish
-        if (f.distanceM - d in -2.0..ahead) {
+        val finishFromEye = f.distanceM - d + hitZoneM
+        if (finishFromEye in NEAR_CUT_M..ahead) {
             addGate(boxes, f, 0.95f, SceneStyle.WHITE, SceneStyle.FINISH_BANNER, poleHeight = 3.2f, panelHeight = 0.7f)
         }
         return SceneFrame(camera, boxes)
     }
 
+    /**
+     * A gate: two poles and a panel between them near the top. With [knockDeg] ≠ 0 the inside pole
+     * (the one nearer the centre line, which you would hit) is tipped on a hinge at its base, away
+     * from you and outward, and the panel's inside end swings with it.
+     */
     private fun addGate(
         out: MutableList<BoxItem>, g: Gate, intensity: Float,
         poleColor: FloatArray, panelColor: FloatArray,
         poleHeight: Float = SceneStyle.POLE_HEIGHT, panelHeight: Float = SceneStyle.PANEL_HEIGHT,
+        knockDeg: Double = 0.0, onlyKnockedPole: Boolean = false,
     ) {
         val z = (-g.distanceM).toFloat()
         val half = (g.widthM / 2).toFloat()
         val cx = g.centerX.toFloat()
         val t = SceneStyle.POLE_THICKNESS
-        for (side in floatArrayOf(-1f, 1f)) {
-            out += BoxItem(cx + side * half, poleHeight / 2, z, t, poleHeight, t,
-                poleColor[0], poleColor[1], poleColor[2], intensity)
+        val outward = if (cx < 0f) -1f else 1f
+        val innerX = cx - outward * half
+        val outerX = cx + outward * half
+        val panelY = poleHeight - panelHeight / 2 - 0.05f
+        val knocked = knockDeg != 0.0 && g.color != GateColor.FINISH
+        if (knocked) out += hingedPole(innerX, z, poleHeight, t, knockDeg, outward, poleColor, intensity)
+        if (onlyKnockedPole) return
+        if (!knocked) out += BoxItem(innerX, poleHeight / 2, z, t, poleHeight, t, poleColor[0], poleColor[1], poleColor[2], intensity)
+        out += BoxItem(outerX, poleHeight / 2, z, t, poleHeight, t, poleColor[0], poleColor[1], poleColor[2], intensity)
+        if (!knocked) {
+            out += BoxItem(cx, panelY, z, half * 2 - t, panelHeight, 0.04f,
+                panelColor[0], panelColor[1], panelColor[2], intensity * 0.9f)
+            return
         }
-        // Horizontal marker panel hung between the pole tops.
-        out += BoxItem(cx, poleHeight - panelHeight / 2 - 0.05f, z, half * 2 - t, panelHeight, 0.04f,
-            panelColor[0], panelColor[1], panelColor[2], intensity * 0.9f)
+        // Panel from the outside pole (fixed) to the same height along the tipped inside pole.
+        val u = poleAxis(knockDeg, outward)
+        val bx = innerX + u[0] * panelY; val by = u[1] * panelY; val bz = z + u[2] * panelY
+        val dx = bx - outerX; val dy = by - panelY; val dz = bz - z
+        val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        val tilt = kotlin.math.asin((dy / len).coerceIn(-1f, 1f))
+        val yaw = kotlin.math.atan2(-dz, dx)
+        out += BoxItem((outerX + bx) / 2, (panelY + by) / 2, (z + bz) / 2, len - t, panelHeight, 0.04f,
+            panelColor[0], panelColor[1], panelColor[2], intensity * 0.9f, yawRad = yaw, tiltRad = tilt)
+    }
+
+    /** Yaw and tilt of a pole tipped by [deg] away from the eye and towards [outward]. */
+    private fun knockAngles(deg: Double, outward: Float): Pair<Float, Float> {
+        val hx = outward * GateHit.OUTWARD_SHARE; val hz = -1.0
+        val n = kotlin.math.sqrt(hx * hx + hz * hz)
+        return kotlin.math.atan2(hz / n, -hx / n).toFloat() to Math.toRadians(deg).toFloat()
+    }
+
+    /** Unit vector along a pole tipped by [deg]: the box's local +Y axis (see [Mat4.boxModel]). */
+    fun poleAxis(deg: Double, outward: Float): FloatArray {
+        val (yaw, tilt) = knockAngles(deg, outward)
+        return floatArrayOf(-kotlin.math.cos(yaw) * kotlin.math.sin(tilt), kotlin.math.cos(tilt), kotlin.math.sin(yaw) * kotlin.math.sin(tilt))
+    }
+
+    /** A pole of [height] hinged at (x, 0, z), tipped by [deg] away from the eye (−Z) and slightly outward. */
+    fun hingedPole(x: Float, z: Float, height: Float, thick: Float, deg: Double, outward: Float,
+                   color: FloatArray, intensity: Float): BoxItem {
+        val (yaw, tilt) = knockAngles(deg, outward)
+        val u = poleAxis(deg, outward)
+        return BoxItem(x + u[0] * height / 2, u[1] * height / 2, z + u[2] * height / 2, thick, height, thick,
+            color[0], color[1], color[2], intensity, yawRad = yaw, tiltRad = tilt)
     }
 
     /** Thin white bar above the next gate's panel: an unambiguous "this one" cue. */
@@ -131,7 +194,7 @@ object SceneBuilder {
             g.widthM.toFloat() + 0.3f, 0.1f, 0.1f, w[0], w[1], w[2], 1f)
     }
 
-    /** Faint dashes either side of the line give speed/parallax cues without clutter. */
+    /** Faint dashes either side of the line give speed/parallax cues without clutter ([d] = eye position). */
     private fun addSnowMarkers(out: MutableList<BoxItem>, course: Course, d: Double, ahead: Double) {
         val spacing = 3.5
         var m = kotlin.math.floor(d / spacing) * spacing

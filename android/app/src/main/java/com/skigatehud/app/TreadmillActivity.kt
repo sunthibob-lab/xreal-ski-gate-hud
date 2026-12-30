@@ -60,6 +60,7 @@ class TreadmillActivity : SectionActivity(), Choreographer.FrameCallback {
     private lateinit var displayManager: DisplayManager
     private var presentation: GlassesPresentation? = null
     private var tone: ToneGenerator? = null
+    internal val clack = GateClackPlayer()
     private var lastFrameNanos = 0L
     private var lastStateLogNanos = 0L
     private var looping = false
@@ -70,7 +71,10 @@ class TreadmillActivity : SectionActivity(), Choreographer.FrameCallback {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         session = TreadmillSession(AppPrefs.treadmill)
         holder = SnapshotHolder(session.snapshot())
-        session.onGatePassed = { g -> beep(ToneGenerator.TONE_PROP_BEEP, 90); logState("gate ${g.index + 1} ${g.color}") }
+        session.onGatePassed = { g ->
+            if (AppPrefs.beep) clack.play(if (g.centerX < 0) -1 else 1)
+            logState("gate ${g.index + 1} ${g.color}")
+        }
         session.onCountdownTick = { left -> beep(if (left == 0) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP, if (left == 0) 250 else 120) }
         session.onFinished = { logState("finished") }
 
@@ -191,6 +195,7 @@ class TreadmillActivity : SectionActivity(), Choreographer.FrameCallback {
         displayManager.unregisterDisplayListener(displayListener)
         dismissPresentation()
         tone?.release(); tone = null
+        clack.release()
         refreshControls()
         super.onPause()
     }

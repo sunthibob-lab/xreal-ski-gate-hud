@@ -16,6 +16,14 @@ you set. A helper can run the set from the phone or with a keyboard, gamepad or 
 >   people, and it does not judge whether you went round a gate.
 > * Start slowly; take the glasses off if anything feels wrong.
 
+## What changed in v8.1
+
+Gates now react as they are hit: a flash in the gate's colour, the inside pole knocking back and
+springing upright, and a pole clack on the gate's side (details under *How treadmill gates work*).
+It is simulated for every gate; nothing is detected.
+
+![Gate hit, from 0.15 s before to 0.5 s after (software render)](docs/img/treadmill/knock_filmstrip.png)
+
 ## What changed in v8.0
 
 At your request, v8.0 **deletes the GPS tracking and everything that placed gates on a hill**,
@@ -40,6 +48,7 @@ branch. Installing v8.0 over v7 leaves the v7 run and course files on the device
 ## Treadmill gates
 
 ![Treadmill screen while running](docs/img/treadmill/v8_treadmill_running.png)
+![Gate hit in the app (canvas renderer on the build machine)](docs/img/treadmill/v8_treadmill_gate_hit_knock.png)
 ![Count-in](docs/img/treadmill/v8_treadmill_countdown.png)
 ![Full screen for mirror mode](docs/img/treadmill/v8_treadmill_fullscreen.png)
 
@@ -55,12 +64,25 @@ JVM cannot draw OpenGL. These show what the app draws, not what the glasses show
 * **Gate offset:** narrow (±0.8 m), medium (±1.3 m) or wide (±1.8 m) from the centre.
 * **Rhythm:** steady, or varied (each gap randomly 80–120 % of the setting, the same sequence every
   time).
-* **Gates in the set:** 5–200. **Count-in:** 3–15 s, with a beep each second (beep on/off in
-  Settings).
+* **Gates in the set:** 5–200. **Count-in:** 3–15 s, with a beep each second (gate sounds on/off
+  in Settings).
 * The HUD shows the time, the rhythm, "Gate 3/30", the time to the next gate, the colour and side
   of the next gate ("BLUE · RIGHT"), and the banner *TREADMILL · NO TRACKING · GATES ARE NOT
   JUDGED*. The gate counter is a count of gates that went past, not a score.
-* A gate disappears 1.5 m before it reaches you, so it never fills the view.
+* **Gate hit (v8.1, simulated):** every gate is "hit" on a line **5 m in front of you**, where
+  you can still see it (a gate level with you would be beside you, outside the glasses' view).
+  At that moment the gate counter goes up, the gate **flashes in its own colour** (light red or
+  light blue, 0.25 s), its **inside pole knocks back** on a hinge at its base (away from you and
+  a little outward, about 50° at most) and **springs upright** with a damped wobble that settles
+  within about a second, the **panel swings with it**, and a **pole clack** plays, louder in the
+  ear on the gate's side (red/left, blue/right). The app cannot see you, so this is the same
+  animation for every gate, not a detected hit. "Haptic light" here means a light flash only:
+  no vibration (the Air 2 has no vibration motor).
+* The clack is generated in code (`core/.../ClackSound.kt`, sample in [docs/audio/gate_clack.wav](docs/audio/gate_clack.wav): a short click, two plastic
+  resonances and a low knock, about 120 ms); there are no recorded sound files. The gate sounds
+  switch in Settings turns the clack and the count-in beeps on or off together.
+* A gate disappears 1.5 m before it reaches you (its knocked pole a little later), so it never
+  fills the view.
 * **Start / Pause / Stop** on the screen. Keys: Space, Enter, gamepad A or media play/pause start
   and pause; R, gamepad B or media stop end the set; ↑ / ↓ change the rhythm between sets.
   Settings are locked while a set runs.
@@ -99,19 +121,19 @@ background. Use the see-through and transparency tests with the belt stopped. De
   progress charts. It stores only what you type, and has its own Alpine Factory facility notes.
   See [docs/ALPINE_FACTORY.md](docs/ALPINE_FACTORY.md).
 * **Glasses** (bottom bar): diagnostics, calibration, see-through and transparency tests.
-* **Settings:** gate beep, side-by-side 3D, eye height for the calibration pattern, glasses tools,
+* **Settings:** gate sounds, side-by-side 3D, eye height for the calibration pattern, glasses tools,
   limits.
 
 ## Install
 
-`dist/SkiGateHud-v8.0.0-release.apk` (or `-debug`). The release APK is signed with the Android
+`dist/SkiGateHud-v8.1.0-release.apk` (or `-debug`). The release APK is signed with the Android
 debug key (prototype only; sign with your own key before sharing). Android 10 (API 29) or newer.
 
 On the Beam Pro: *Settings → About → tap Build number 7× → Developer options → USB debugging*,
 then:
 
 ```bash
-adb install -r dist/SkiGateHud-v8.0.0-release.apk
+adb install -r dist/SkiGateHud-v8.1.0-release.apk
 ```
 
 Or copy the APK to the device and open it in the file manager (allow *Install unknown apps*).
@@ -121,13 +143,18 @@ you tap **I understand**. On-device log: `adb logcat -s SkiGateHud`.
 ## Tested and untested
 
 **Tested on the build machine (no phone, Beam Pro or glasses):**
-* Core unit tests, 26: gate layout and alternation; gates reaching the viewer exactly one interval
+* Core unit tests, 32: gate hit (pole tips away and outward from a fixed hinge, peaks at
+  40–60° about 0.1 s after the hit, swings past upright once and settles within 1 s; flash stays
+  in the gate's colour and fades in 0.25 s; the panel's ends stay on the two poles; the hit and
+  the gate count happen 5 m in front of the eye; the clack is 120 ms, decays, has no click at the
+  end and is louder on the gate's side); gate layout and alternation; gates reaching the viewer exactly one interval
   apart after the lead-in; varied rhythm within ±20 % and repeatable; settings clamped; count-in,
   pause, resume, stop, finish; next side and time to the next gate; projection (first gate on
   screen and large enough for every offset and interval, viewer never moves, only a few gates
   drawn); calibration maths; see-through spec; training log.
-* App Robolectric tests, 17: the safety notice locks the controls; three gates pass at 1.1 s and
-  the HUD shows them; settings locked during a set, remembered and clamped; keys; leaving pauses;
+* App Robolectric tests, 19: the safety notice locks the controls; three gates pass at 1.1 s and
+  the HUD shows them, with one clack per gate on the right side; no clack when gate sounds are
+  off; the hit captured from the app's own view; settings locked during a set, remembered and clamped; keys; leaving pauses;
   full screen; training log flows; calibration and side-by-side reach the treadmill frames;
   diagnostics report only what Android and the app report; transparency-test method switch.
 * Lint: 0 errors. Debug and release APKs built and verified with `apksigner`.
@@ -135,7 +162,8 @@ you tap **I understand**. On-device log: `adb logcat -s SkiGateHud`.
 **Not tested:**
 * **Anything on a real phone, the Beam Pro or XREAL glasses.** No hardware was available. That
   includes the glasses presentation display, mirror mode on the glasses, frame rate, touch, keys
-  from a real remote, the beep, and whether the background is see-through (open bug above).
+  from a real remote, the beep and the clack (how loud it is, whether the left/right pan comes
+  through the glasses' speakers, any delay), and whether the background is see-through (open bug above).
 * The JVM screenshots use the canvas renderer, not OpenGL.
 * Use on a real treadmill.
 

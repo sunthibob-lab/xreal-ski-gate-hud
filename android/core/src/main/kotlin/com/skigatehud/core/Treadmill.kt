@@ -65,6 +65,11 @@ object TreadmillCourse {
     const val FINISH_AFTER_S = 1.5
     /** At most this many gates are drawn ahead, so the glasses view stays uncluttered. */
     const val GATES_AHEAD = 6
+    /**
+     * Gates are "hit" (counter, clack, flash, knock) on a line this far in front of the eye, so the
+     * hit can be seen: a gate level with you would be beside you, outside the glasses' view.
+     */
+    const val HIT_ZONE_M = 5.0
 
     /** Seconds from "go" until the first gate reaches the viewer. */
     fun leadInSeconds(settings: TreadmillSettings): Double = maxOf(LEAD_IN_S, MIN_LEAD_IN_M / settings.clamped().approachMps)

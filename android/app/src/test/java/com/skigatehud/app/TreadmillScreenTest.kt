@@ -103,6 +103,9 @@ class TreadmillScreenTest {
         assertEquals(3, s.gatesPassed)
         assertEquals("3/30", a.text(R.id.hudGates))
         assertEquals("BLUE · RIGHT", a.text(R.id.hudGateColor)) // gate 4 (index 3) is blue, on the right
+        // One clack per gate, on the side of the gate just hit (gate 3, index 2, is red on the left).
+        assertEquals(3, a.clack.played)
+        assertEquals(-1, a.clack.lastSide)
         // Pause, resume, stop.
         a.findViewById<Button>(R.id.tmStartPause).performClick()
         assertEquals(TreadmillStatus.PAUSED, s.status)
@@ -157,5 +160,28 @@ class TreadmillScreenTest {
         advance(2.2); shot(a, "treadmill_countdown")
         advance(3.0 + TreadmillCourse.leadInSeconds(a.sessionForTest.settings) + 2 * 1.2 + 0.4); shot(a, "treadmill_running")
         a.setFullScreen(true); advance(0.3); shot(a, "treadmill_fullscreen")
+    }
+
+    @Test fun gateSoundsCanBeTurnedOff() {
+        AppPrefs.setBeep(app, false)
+        val a = open(); acknowledge()
+        a.findViewById<Button>(R.id.tmStartPause).performClick()
+        advance(5.1 + TreadmillCourse.leadInSeconds(a.sessionForTest.settings) + 1.3)
+        assertTrue(a.sessionForTest.gatesPassed >= 1)
+        assertEquals(0, a.clack.played)
+    }
+
+    /** The app's own view a few frames after a gate is hit: flash and knocked pole. */
+    @Test fun captureGateHit() {
+        AppPrefs.setGlassesMethod(app, TransparencyTest.Method.CANVAS_BLACK)
+        AppPrefs.setTreadmill(app, TreadmillSettings(secondsBetweenGates = 2.0))
+        val a = open(); acknowledge()
+        a.findViewById<Button>(R.id.tmStartPause).performClick()
+        val s = a.sessionForTest
+        while (s.gatesPassed < 1) ShadowLooper.idleMainLooper(16, TimeUnit.MILLISECONDS)
+        repeat(2) { ShadowLooper.idleMainLooper(16, TimeUnit.MILLISECONDS) }
+        shot(a, "treadmill_gate_hit_flash")
+        repeat(4) { ShadowLooper.idleMainLooper(16, TimeUnit.MILLISECONDS) }
+        shot(a, "treadmill_gate_hit_knock")
     }
 }
