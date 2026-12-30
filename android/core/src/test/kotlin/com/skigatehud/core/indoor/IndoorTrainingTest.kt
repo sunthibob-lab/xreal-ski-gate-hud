@@ -1,8 +1,5 @@
 package com.skigatehud.core.indoor
 
-import com.skigatehud.core.GateColor
-import com.skigatehud.core.geo.Geo
-import com.skigatehud.core.geo.Gpx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -79,39 +76,6 @@ class IndoorTrainingTest {
         assertTrue(p.sessionsPerWeek.zipWithNext().all { (x, y) -> x.first < y.first })
         val empty = TrainingProgress.of(emptyList(), now, tz)
         assertEquals(0, empty.sessions); assertTrue(empty.minutesSeries.isEmpty())
-    }
-
-    @Test fun virtualCourseFollowsTheSpecAndIsMarkedVirtual() {
-        val spec = IndoorCourse.Spec("Tight rhythm", gateCount = 12, spacingM = 7.0, courseWidthM = 3.0, pitchDeg = 16.0, firstBlue = true, gateWidthM = 3.5)
-        val c = IndoorCourse.build(spec)
-        assertTrue(IndoorCourse.isVirtual(c))
-        assertEquals(12, c.gates.size)
-        assertEquals(GateColor.BLUE, c.gates[0].color); assertEquals(GateColor.RED, c.gates[1].color)
-        for ((a, b) in c.gates.zipWithNext()) assertEquals(Math.hypot(7.0, 3.0), Geo.distanceM(a.point, b.point), 0.05)
-        assertEquals(16.0, c.slopeDeg!!, 1e-9)
-        assertEquals(7.0 * 13, Geo.distanceM(c.start!!, c.finish!!), 0.05)
-        val back = IndoorCourse.specOf(c)!!
-        assertEquals(spec, back)
-        assertEquals("12 gates · 7 m apart · 3 m wide · 16° · blue first", IndoorCourse.describe(c))
-        // Survives the GPX file the app stores courses in.
-        val reread = Gpx.read(Gpx.writeCourse(c).byteInputStream(), "x").course!!
-        assertTrue(IndoorCourse.isVirtual(reread))
-        assertEquals(spec, IndoorCourse.specOf(reread))
-    }
-
-    @Test fun virtualCourseLimitsAndGround() {
-        val c = IndoorCourse.build(IndoorCourse.Spec(gateCount = 500, spacingM = 1.0, courseWidthM = 99.0, pitchDeg = 80.0))
-        assertEquals(IndoorCourse.MAX_GATES, c.gates.size)
-        val s = IndoorCourse.specOf(c)!!
-        assertEquals(IndoorCourse.MIN_SPACING_M, s.spacingM, 1e-9)
-        assertEquals(IndoorCourse.MAX_WIDTH_M, s.courseWidthM, 1e-9)
-        assertEquals(IndoorCourse.MAX_PITCH_DEG, s.pitchDeg, 1e-9)
-        // The imaginary slope falls along the course (south): ground ahead is lower.
-        val g = IndoorCourse.ground(c)
-        assertTrue(g.heightAt(com.skigatehud.core.geo.Enu(0.0, -10.0)) < g.heightAt(com.skigatehud.core.geo.Enu(0.0, 0.0)))
-        assertFalse(IndoorCourse.isVirtual(c.copy(hill = "Buck Hill")))
-        assertNull(IndoorCourse.specOf(c.copy(hill = null)))
-        assertTrue(IndoorCourse.notes(IndoorCourse.Spec(spacingM = 5.0, courseWidthM = 0.5)).size >= 2)
     }
 
     @Test fun noEquipmentIntegration() {

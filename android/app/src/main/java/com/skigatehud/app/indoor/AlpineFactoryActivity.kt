@@ -18,8 +18,8 @@ import com.skigatehud.core.indoor.TrainingProgress
 
 /**
  * ALPINE FACTORY TRAINING dashboard. Everything here is for before or after a session on the
- * facility's revolving slope: planning, logging what you and your instructor noted, and
- * looking at virtual courses. Nothing is measured; every number is one you typed.
+ * facility's revolving slope: planning and logging what you and your instructor noted. Nothing is
+ * measured; every number is one you typed.
  */
 class AlpineFactoryActivity : SectionActivity() {
     override val section = Section.INDOOR
@@ -58,7 +58,7 @@ class AlpineFactoryActivity : SectionActivity() {
             Action("Choose a training focus", "Seven focus profiles with editable goals", R.drawable.ic_target, IndoorUi.BLUE, R.id.btnIndoorFocus) { open(TrainingProfilesActivity::class.java) },
             Action("View previous sessions", "Every session you logged", R.drawable.ic_list, IndoorUi.BLUE, R.id.btnIndoorSessions) { history(SessionHistoryActivity.TAB_SESSIONS) },
             Action("Review performance", "Goals, instructor feedback, what to work on", R.drawable.ic_trophy, IndoorUi.RED, R.id.btnIndoorReview) { history(SessionHistoryActivity.TAB_REVIEW) },
-            Action("Prepare a training course", "Virtual red/blue gate course in 3D", R.drawable.ic_flag, IndoorUi.RED, R.id.btnIndoorCourse) { open(IndoorCourseActivity::class.java) },
+            Action("Treadmill gates", "Gates come at you at a set rhythm", R.drawable.ic_flag, IndoorUi.RED, R.id.btnIndoorCourse) { go(Section.HOME) },
             Action("View training progress", "Charts of what you entered", R.drawable.ic_chart, IndoorUi.BLUE, R.id.btnIndoorProgress) { history(SessionHistoryActivity.TAB_PROGRESS) },
         )
         actions.chunked(3).forEach { row ->
@@ -98,25 +98,22 @@ class AlpineFactoryActivity : SectionActivity() {
     private fun render(log: TrainingLog) {
         val ctx = this
         val p = TrainingProgress.of(log.sessions, System.currentTimeMillis())
-        val courses = IndoorStore.listCourses(this).size
         statsBox.removeAllViews()
         fun s(cap: String, v: String, c: Int = Style.TEXT) = statsBox.addView(Style.stat(ctx, cap, v, c, 26f), LinearLayout.LayoutParams(0, -2, 1f))
         s("Sessions logged", p.sessions.toString())
         s("Minutes entered", if (p.sessions - p.sessionsWithoutDuration > 0) p.totalMinutes.toString() else "—")
         s("Goals met", if (p.goalsReviewed > 0) "${p.goalsAchieved}/${p.goalsReviewed}" else "—", Style.GREEN)
-        s("Virtual courses", courses.toString(), IndoorUi.BLUE)
+        s("Repetitions entered", if (p.sessions - p.sessionsWithoutRepetitions > 0) p.totalRepetitions.toString() else "—", IndoorUi.BLUE)
 
         activeBox.removeAllViews()
         val plan = log.activePlan
         if (plan != null) {
             val prof = TrainingProfiles.byId(plan.profileId)
-            val course = IndoorStore.courseFile(this, plan.courseFile)?.let { IndoorStore.loadCourse(it) }
             activeBox.addView(IndoorUi.accentCard(this, IndoorUi.profileAccent(plan.profileId), 18).apply {
                 id = R.id.indoorActivePlan
                 addView(Style.caption(ctx, "Planned session · ${IndoorUi.dateTime(plan.createdMs)}"))
                 addView(Style.text(ctx, prof?.title ?: "Training", 24f, Style.TEXT, Style.CONDENSED), IndoorUi.lp(ctx, 4))
                 val bits = buildList {
-                    if (course != null) add("Course: ${course.name} (virtual)")
                     if (plan.goals.isNotEmpty()) add("${plan.goals.size} goal" + if (plan.goals.size == 1) "" else "s")
                     val done = plan.checklist.count { it.checked }
                     add("Checklist $done/${plan.checklist.size}")

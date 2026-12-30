@@ -102,8 +102,7 @@ class SeeThroughTestActivity : Activity() {
             "Poles: Ø27 mm × 1.80 m, 1 m apart, %.0f m ahead (%s). Each ≈ %.2f° ≈ %.0f px wide, %.0f px tall on this %d × %d frame " +
                 "(assumes the frame fills the Air 2's published 46° view).\n" +
                 "Pixel self-check: %s, %.2f %% of pixels are pure black (0,0,0)%s.\n" +
-                "Limits of this path: same image to both eyes, fixed to your view (no head tracking), not anchored to anything real. " +
-                "For true stereo with 3DoF head tracking use the Unity + XREAL test scene.",
+                "Limits of this path: same image to both eyes, fixed to your view (no head tracking), not anchored to anything real.",
             d, poles.visible.label, SeeThroughSpec.angularSizeDeg(SeeThroughSpec.POLE_DIAMETER_M, d),
             SeeThroughSpec.angularSizeDeg(SeeThroughSpec.POLE_DIAMETER_M, d) * ppd,
             SeeThroughSpec.angularSizeDeg(SeeThroughSpec.POLE_HEIGHT_M, d) * ppd, w, h,

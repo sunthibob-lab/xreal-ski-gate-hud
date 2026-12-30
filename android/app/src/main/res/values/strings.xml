@@ -1,84 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ski Gate HUD</string>
-    <string name="safety_title">Simulation only: stay stationary</string>
-    <string name="safety_body">This is an experimental prototype that simulates a slalom course.\n\n• Use it indoors while seated or standing still.\n• Do NOT use it while skiing, walking, cycling or driving.\n• It cannot see real gates, terrain, snow or your position.\n\nThe display covers part of your view. Remove the glasses before moving.</string>
-    <string name="safety_ack">I understand: stationary use</string>
-    <string name="safety_banner">INDOOR DEMO · SIMULATED COURSE, NOT YOUR HILL · STATIONARY USE ONLY</string>
+    <string name="safety_title">Treadmill gates: read before starting</string>
+    <string name="safety_body">Virtual red and blue gates come towards you at the rhythm you set. The app does not track you: it cannot see your position, the belt, the room or other people, and it does not judge whether you made a gate.
+
+• Use it only where the treadmill\'s owner or facility allows glasses and phones on the belt. Some indoor slopes (for example The Alpine Factory) prohibit electronic devices while skiing.
+• Have an instructor or helper at the controls who can stop the belt, and know how to stop it yourself.
+• First run the glasses see-through test with the belt stopped: you must see the room clearly around the gates. If you can\'t, don\'t use the glasses on the belt.
+• Start slowly, keep the phone secured or with your helper, and take the glasses off if anything feels wrong.</string>
+    <string name="safety_ack">I understand</string>
+    <string name="safety_banner">TREADMILL · NO TRACKING · GATES ARE NOT JUDGED</string>
     <string name="start">START</string>
     <string name="pause">PAUSE</string>
     <string name="resume">RESUME</string>
     <string name="restart">RUN AGAIN</string>
-    <string name="reset">RESET</string>
-    <string name="speed_down">− SPEED</string>
-    <string name="speed_up">SPEED +</string>
-    <string name="glasses_active">Course is shown on the glasses.\nTouch and slide here to steer.</string>
-    <string name="steer_hint">◀  TOUCH &amp; SLIDE TO STEER  ▶</string>
-    <string name="assist_off">AUTO STEER: OFF</string>
-    <string name="assist_on">AUTO STEER: ON</string>
-    <string name="missed">MISSED</string>
     <string name="next_gate">NEXT GATE</string>
-    <string name="gates">GATES</string>
+    <string name="gate">GATE</string>
+    <string name="treadmill_limits">Gates come towards you at the rhythm you set. They are fixed to the glasses\' display: the app has no head, body or position tracking, so it cannot tell where you are on the belt, whether you went round a gate, or what is in the room. The Air 2 reports head rotation only (3DoF), and this Android app does not read even that. Nothing here is a measurement of your skiing. Use it only where the treadmill\'s owner allows it, with someone at the stop control, and only after the see-through test showed the room clearly.</string>
+    <string name="glasses_active">Gates are shown on the glasses.\nThis screen is the controller.</string>
     <string name="time">TIME</string>
-    <string name="kmh">km/h</string>
-
-    <!-- V2: real GPS tracking + geo course -->
-    <string name="v2_safety_title">Read before use</string>
-    <string name="v2_safety_body">• Record runs with the device in a pocket and the screen off. Do not look at the display while skiing.
-
-• You can map real, physical gates: survey each one by standing at the pole (GPS averaged, ± metres), or estimate it on the 3D map. Every gate shows where its position came from.
-
-• GPS is accurate to a few metres at best. That is enough to record and review a course, but NOT to steer through gates or avoid obstacles. The app never guides you down the hill.
-
-• Use the 3D views, camera preview and glasses only while standing still or after the run.
-
-• The XREAL Air 2 has no cameras and tracks rotation only: nothing is anchored to the real slope.
-
-• Survey or set a course only with the ski area\'s permission, off the path of other skiers.</string>
-    <string name="v2_safety_ack">I understand</string>
-
-    <string name="dash_start">Start run</string>
-    <string name="dash_pause">Pause</string>
-    <string name="dash_resume">Resume</string>
-    <string name="dash_stop">Stop &amp; save</string>
-    <string name="dash_saved">Run saved: %1$s</string>
-    <string name="dash_not_saved">Nothing recorded: run not saved.</string>
-    <string name="dash_need_permission">Location permission is needed for GPS.</string>
-
-    <string name="rec_channel">Run recording</string>
-    <string name="rec_title">Recording ski run (GPS)</string>
-    <string name="rec_notification">%1$s · %2$.2f km · %3$s</string>
-    <string name="rec_recording">recording</string>
-    <string name="rec_paused">paused</string>
-
-    <string name="view_moving_lock">Course view hidden while moving.
-Stop to view the course.</string>
-    <string name="view_disclaimer">Virtual course model from GPS coordinates (±several m). Not an overlay of the real slope.</string>
-    <string name="view_no_course">No course selected. Create one under GATE COURSES.</string>
-    <string name="map_attribution">Map © OpenStreetMap contributors</string>
-
-    <!-- Camera course planner (prototype) -->
-    <string name="cam_title">LIVE CAMERA · COURSE PLANNER · for use on the slope, standing still. Indoors you will see your room.</string>
-    <string name="cam_hint">Stand still. Tap the snow to add a gate, tap a gate to select it, drag to move it. Gates follow the camera when you turn, not when you walk.</string>
-    <string name="cam_downhill">DOWNHILL = WHERE I POINT</string>
-    <string name="cam_gates">GATES (COURSE ORDER)</string>
-    <string name="cam_glasses">GLASSES VIEW</string>
-    <string name="cam_exit_glasses">EXIT GLASSES VIEW</string>
-    <string name="cam_tap_snow">Tap on the snow below the horizon line (within 250 m).</string>
-    <string name="cam_no_gates">No gates yet: tap the camera picture.</string>
-
-    <!-- v3 redesign -->
-    <string name="v3_footer">Records with the screen off · don\'t look at the display while skiing · real gates are mapped to ± metres, never for navigation</string>
-    <string name="editor_disclaimer">Virtual gates on a simple hill model (a flat plane, no terrain data). Positions are GPS coordinates, accurate to a few metres. Plan while standing still.</string>
-    <string name="map_disclaimer">Real and planned gates on a 3D map of the hill. Real gates are surveyed on site or estimated on the map, and every position shows its uncertainty (GPS: ± metres). That is for planning and review afterwards, not for finding gates or steering while skiing. Keep testing stationary, and survey or set a course only with the ski area\'s permission.</string>
-    <string name="preview_explain">Poles are placed from your GPS position, the compass and the terrain heights, plus each gate\'s own uncertainty. Nothing in the camera image is tracked, so they are not anchored to the snow and can be several metres off. To correct the heading, centre a real surveyed gate in the crosshair and tap “Align on a real gate”. Use it standing still.</string>
+    <!-- Glasses tools -->
     <string name="see_through_explain">Two real-size slalom poles on pure black. Black adds no light on the Air 2, so you should see the room clearly around and between the poles, with no dark rectangle, glow, frame or video. Look with each eye in turn: both should show the poles. Stand still while testing.</string>
-    <string name="survey_explain">To map a real gate: with the ski area\'s permission, walk to the physical pole, stand still next to it and tap “Survey gate where I stand”. The phone averages %1$d GPS fixes (about half a minute). The result is stored with its uncertainty (verified when ±5 m or better). Moving a surveyed gate by hand turns it into a map estimate.</string>
-    <string name="ar_tracking_explain">This Android view gets no head tracking from the Air 2, so the gates are fixed to the display and turn with your head. They show the planned course in true size and perspective from the viewpoint; they line up with the real slope only roughly, if you stand at that spot and face the stated bearing. Viewpoints are map positions (GPS is ± several metres). The separate Unity viewer is written to use the Air 2\'s 3DoF head rotation through the XREAL SDK, but it has not been built or tested on the glasses yet. World-locked gates need 6DoF glasses (Air 2 Ultra or One + Eye), which this app does not support.</string>
-    <string name="ar_safety">Stationary use only. Stand somewhere safe, off the run and away from skiers. The preview disappears while GPS shows you moving. It is not for guidance while skiing, and it is not precise enough to find or avoid anything on the slope.</string>
-    <string name="settings_lidar_explain">Both are real bare-earth lidar of Buck Hill built into the app, resampled to the same tiles. They agree within 0.4 m RMS over the ski area. Neither includes snow, grooming or terrain-park features.</string>
-    <string name="ar_unity_explain">Separate app (com.skigatehud.xreal), built in the Unity Editor. It is written to turn the view with the Air 2\'s 3DoF head rotation (XREAL XR plugin); still not world-locked. Not yet tested on the glasses.</string>
-    <string name="ar_unity_missing">The Unity viewer (%1$s) is not installed on this device. It is a separate app built from unity/XrealSkiGates in the Unity Editor with the XREAL SDK (see docs/AR_HARDWARE.md). This project has not built or run it on the glasses yet, so its head tracking is unverified. The AR Preview here keeps working without it.</string>
     <string name="cal_intro">Stand still somewhere safe. Put the glasses on and look at the pattern: a white horizon line, a yellow cross, one red gate and ground bars every 5 m. Adjust by eye, then save. These values are your visual corrections, not measurements.</string>
     <string name="cal_center">Look straight ahead and move the yellow cross to the centre of what you see.</string>
     <string name="cal_eyes">Only with side-by-side 3D on: move the two images until the cross looks like one sharp cross, not two.</string>
@@ -87,8 +29,7 @@ Stop to view the course.</string>
     <string name="cal_distance">Fine-tune how far away the gate looks: the ground bars mark 5, 10, 15, 20 m. Move it until the gate stands where its real counterpart does.</string>
     <string name="cal_limits">Calibration does not add head tracking: the gates still turn with your head (head-relative, not world-locked). Alignment has not been verified on the actual XREAL hardware by this project; your own check through the glasses is the only verification.</string>
     <string name="diag_intro">Everything below comes from Android or from this app itself, and says which. This app cannot read the glasses\' model, firmware or motion sensors.</string>
-    <string name="diag_checklist_intro">Look through the glasses at the test pattern (and at the AR Preview for the blue gates) and answer. Your answers are saved as reported by you; the app cannot see through the glasses.</string>
-    <string name="inspect_explain">Desk view of the planned course on the lidar terrain. Gates outside mapped runs get an amber ring and ⚠. Positions come from the map (and GPS ± metres for surveyed gates), not centimetre-accurate.</string>
+    <string name="diag_checklist_intro">Look through the glasses at the test pattern (and at the treadmill view for the blue gates), with the belt stopped, and answer. Your answers are saved as reported by you; the app cannot see through the glasses.</string>
     <string name="tt_intro">Stand still indoors in a lit room. Remove the snap-on light shield, and if your glasses have a dimming button set them to the most transparent level. Start one method, look through the glasses, tap the screen (or use these controls if the poles are on a separate display) and answer. Only two 3D poles are drawn: red and blue, 3 m ahead, 1 m apart.</string>
     <string name="tt_physics">Why black should be see-through: the Air 2 can only add light to what you see. A pixel the app sends as pure black (0,0,0) adds nothing, so the room shows through. A displayed picture cannot block the room. If the room is completely dark, light is blocked physically (light shield, dimming setting, dark room). If you see a grey or dark glowing rectangle, something is sending non-black pixels; the read-back line above shows whether it is this app.</string>
 </resources>

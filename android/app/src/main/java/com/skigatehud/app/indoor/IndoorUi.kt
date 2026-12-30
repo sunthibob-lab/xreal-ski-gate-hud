@@ -149,14 +149,14 @@ object IndoorUi {
     }
 
     /**
-     * Asks before anything that shows the course on the glasses or the AR preview: only while
+     * Asks before the glasses tools (see-through test, calibration): only while
      * standing still, off the slope, where staff allow devices.
      */
     fun confirmStationary(a: Activity, what: String, then: () -> Unit) {
         AlertDialog.Builder(a)
             .setTitle("Before the $what")
             .setMessage("Use the $what only:\n\n• before or after your session,\n• off the slope and its platforms,\n• standing still, where staff allow phones and glasses.\n\n" +
-                "${AlpineFactory.DEVICE_RULE}\n\nThe course is a visualisation; it is not anchored to anything real.")
+                "${AlpineFactory.DEVICE_RULE}\n\nThe test images are fixed to the display; they are not anchored to anything real.")
             .setPositiveButton("I'm off the slope, in a permitted area") { _, _ -> then() }
             .setNegativeButton("Cancel", null)
             .show()

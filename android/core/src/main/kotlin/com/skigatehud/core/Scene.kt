@@ -33,8 +33,6 @@ data class SceneFrame(
     val fogEnd: Float = SceneStyle.FOG_END,
     val far: Float = SceneStyle.FAR,
     val fovYDeg: Float = SceneStyle.FOV_Y_DEG,
-    /** Optional real terrain surface, drawn under the boxes. */
-    val terrain: com.skigatehud.core.geo.TerrainMesh? = null,
     /**
      * > 0: draw two side-by-side images (left eye in the left half) with the eyes this far apart,
      * for glasses switched to a side-by-side 3D mode. 0 = one image.
@@ -74,39 +72,35 @@ object SceneStyle {
 }
 
 /**
- * Converts a [RunSnapshot] into a renderer-agnostic [SceneFrame].
- * World space: +X right, +Y up, skier travels towards -Z; course distance d maps to z = -d.
+ * Converts a [TreadmillSnapshot] into a renderer-agnostic [SceneFrame].
+ * World space: +X right, +Y up, the viewer looks towards −Z. The viewer stays at the origin
+ * (head-relative, no tracking); gate distance d ahead maps to z = −(d − travelled).
  */
 object SceneBuilder {
+    /** Gates nearer than this (metres ahead) are no longer drawn. */
+    const val NEAR_CUT_M = 1.5
 
-    fun build(s: RunSnapshot, animTimeSeconds: Double): SceneFrame {
+    fun build(s: TreadmillSnapshot, animTimeSeconds: Double): SceneFrame {
         val d = s.distanceM
         val course = s.course
+        val camera = CameraPose(0f, SceneStyle.EYE_HEIGHT, (-d).toFloat(), 0f, 1.0f, (-(d + 20.0)).toFloat())
+        val ahead = minOf(SceneStyle.VIEW_AHEAD_M, TreadmillCourse.SPACING_M * TreadmillCourse.GATES_AHEAD + 1.0)
 
-        // Camera rides with the skier; the look-ahead point follows the skier's
-        // heading (lateral vs forward speed), so steering visibly turns the view.
-        val eyeX = s.lateralM.toFloat()
-        val forward = kotlin.math.max(s.speedKmh / 3.6, 1.0)
-        val headingTan = (s.lateralVelocityMps / forward).coerceIn(-1.0, 1.0)
-        val aheadX = (s.lateralM + headingTan * 20.0 * 0.6).toFloat()
-        val camera = CameraPose(
-            eyeX, SceneStyle.EYE_HEIGHT, (-d).toFloat(),
-            aheadX, 1.0f, (-(d + 20.0)).toFloat(),
-        )
-
-        val boxes = ArrayList<BoxItem>(128)
-        addSnowMarkers(boxes, course, d)
+        val boxes = ArrayList<BoxItem>(64)
+        addSnowMarkers(boxes, course, d, ahead)
 
         val pulse = (0.85 + 0.15 * sin(animTimeSeconds * 2 * PI * 1.2)).toFloat()
         for (g in course.gates) {
             val rel = g.distanceM - d
-            if (rel < -3.0 || rel > SceneStyle.VIEW_AHEAD_M) continue
+            // A gate is dropped just before it reaches you: closer than this it would fill the view
+            // (and cover the HUD) while telling you nothing new.
+            if (rel < NEAR_CUT_M || rel > ahead) continue
             val isNext = s.nextGate?.index == g.index
             addGate(boxes, g, if (isNext) pulse else 0.82f, SceneStyle.colorOf(g.color), SceneStyle.colorOf(g.color))
             if (isNext) addTargetBar(boxes, g)
         }
         val f = course.finish
-        if (f.distanceM - d in -3.0..SceneStyle.VIEW_AHEAD_M) {
+        if (f.distanceM - d in -2.0..ahead) {
             addGate(boxes, f, 0.95f, SceneStyle.WHITE, SceneStyle.FINISH_BANNER, poleHeight = 3.2f, panelHeight = 0.7f)
         }
         return SceneFrame(camera, boxes)
@@ -138,16 +132,16 @@ object SceneBuilder {
     }
 
     /** Faint dashes either side of the line give speed/parallax cues without clutter. */
-    private fun addSnowMarkers(out: MutableList<BoxItem>, course: Course, d: Double) {
-        val spacing = 6.0
+    private fun addSnowMarkers(out: MutableList<BoxItem>, course: Course, d: Double, ahead: Double) {
+        val spacing = 3.5
         var m = kotlin.math.floor(d / spacing) * spacing
-        val end = d + 90.0
+        val end = d + ahead
         val c = SceneStyle.SNOW_MARK
         while (m < end) {
             if (m > d - 2) {
                 val x = course.lateralAt(m).toFloat()
                 for (side in floatArrayOf(-1f, 1f)) {
-                    out += BoxItem(x + side * 7f, 0.02f, (-m).toFloat(), 0.12f, 0.04f, 1.6f,
+                    out += BoxItem(x + side * 3f, 0.02f, (-m).toFloat(), 0.12f, 0.04f, 1.6f,
                         c[0], c[1], c[2], 0.35f)
                 }
             }

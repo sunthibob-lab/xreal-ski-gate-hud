@@ -226,4 +226,25 @@
     <item name="runCardWhere" type="id" />
     <item name="mapOfflineStatus" type="id" />
     <item name="btnMapCheckUpdates" type="id" />
+    <item name="settingsBeep" type="id" />
+    <item name="btnSettingsSeeThrough" type="id" />
+    <item name="tmStartPause" type="id" />
+    <item name="tmStop" type="id" />
+    <item name="tmRhythmDown" type="id" />
+    <item name="tmRhythmUp" type="id" />
+    <item name="tmRhythmValue" type="id" />
+    <item name="tmOffset" type="id" />
+    <item name="tmRhythmType" type="id" />
+    <item name="tmGatesDown" type="id" />
+    <item name="tmGatesUp" type="id" />
+    <item name="tmGatesValue" type="id" />
+    <item name="tmCountInDown" type="id" />
+    <item name="tmCountInUp" type="id" />
+    <item name="tmCountInValue" type="id" />
+    <item name="tmGlView" type="id" />
+    <item name="tmGlassesActive" type="id" />
+    <item name="tmSummary" type="id" />
+    <item name="tmSeeThrough" type="id" />
+    <item name="tmHud" type="id" />
+    <item name="tmFullScreen" type="id" />
 </resources>

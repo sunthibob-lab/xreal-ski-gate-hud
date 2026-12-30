@@ -11,20 +11,17 @@ import android.widget.TextView
 import android.widget.Toast
 import com.skigatehud.app.R
 import com.skigatehud.app.Ui
-import com.skigatehud.app.glasses.ArPreviewActivity
 import com.skigatehud.app.ui.Style
 import com.skigatehud.app.ui.pill
 import com.skigatehud.core.indoor.ChecklistItem
-import com.skigatehud.core.indoor.IndoorCourse
 import com.skigatehud.core.indoor.TrainingLog
 import com.skigatehud.core.indoor.TrainingPlan
 import com.skigatehud.core.indoor.TrainingProfiles
 
 /**
- * Before the session: focus, virtual course, goals, notes, equipment checklist and what was
- * agreed with the instructor. Saved as the active plan, which the post-session log picks up.
- * The AR preview and glasses calibration are offered only behind a "stationary, permitted
- * area" confirmation.
+ * Before the session: focus, goals, notes, equipment checklist and what was agreed with the
+ * instructor. Saved as the active plan, which the post-session log picks up. The glasses tools
+ * are offered only behind a "stationary, permitted area" confirmation.
  */
 class SessionPrepActivity : Activity() {
     private lateinit var plan: TrainingPlan
@@ -38,6 +35,7 @@ class SessionPrepActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.skigatehud.app.AppPrefs.load(this)
         val ctx = this
         val log = IndoorStore.load(this)
         val wanted = intent.getStringExtra(TrainingProfilesActivity.EXTRA_PROFILE)
@@ -47,7 +45,7 @@ class SessionPrepActivity : Activity() {
 
         val (scroll, col) = IndoorUi.page(this, "Prepare your session", "Fill this in before you check in at the front counter. Put the phone away before the slope.")
 
-        // ---- focus + course ----
+        // ---- focus + treadmill ----
         profileText = Style.text(this, "", 22f, Style.TEXT, Style.CONDENSED)
         courseText = Style.text(this, "", 17f, Style.TEXT, Style.CONDENSED)
         val focusCard = IndoorUi.accentCard(this, IndoorUi.RED, 16).apply {
@@ -57,15 +55,13 @@ class SessionPrepActivity : Activity() {
         }
         val courseCard = IndoorUi.accentCard(this, IndoorUi.BLUE, 16).apply {
             addView(Style.hbox(ctx).apply {
-                addView(Style.caption(ctx, "Course (optional)"), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Style.caption(ctx, "Treadmill gates"), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(IndoorUi.virtualPill(ctx))
             })
             addView(courseText, IndoorUi.lp(ctx, 4))
-            addView(Style.hbox(ctx).apply {
-                addView(Style.button(ctx, "Choose", R.drawable.ic_flag, Style.Kind.SECONDARY, 50) { pickCourse() }.apply { id = R.id.btnPrepCourse }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(Style.button(ctx, "View 3D", R.drawable.ic_layers, Style.Kind.QUIET, 50) { view3d() }.apply { id = R.id.btnPrepView3d },
-                    LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 8) })
-            }, IndoorUi.lp(ctx, 10))
+            addView(Style.button(ctx, "Open treadmill gates", R.drawable.ic_flag, Style.Kind.SECONDARY, 50) {
+                save(); startActivity(Intent(ctx, com.skigatehud.app.TreadmillActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }.apply { id = R.id.btnPrepCourse }, IndoorUi.lp(ctx, 10))
         }
         col.addView(IndoorUi.row(this, focusCard, courseCard), IndoorUi.lp(this, 16))
 
@@ -96,7 +92,7 @@ class SessionPrepActivity : Activity() {
                 addView(Style.pill(ctx, "STATIONARY ONLY", Style.YELLOW))
             })
             addView(Style.hbox(ctx).apply {
-                addView(Style.button(ctx, "AR course preview", R.drawable.ic_glasses, Style.Kind.SECONDARY, 52) { arPreview() }.apply { id = R.id.btnPrepAr }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Style.button(ctx, "See-through test", R.drawable.ic_glasses, Style.Kind.SECONDARY, 52) { seeThrough() }.apply { id = R.id.btnPrepAr }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(Style.button(ctx, "Glasses calibration", R.drawable.ic_glasses, Style.Kind.QUIET, 52) { calibrate() }.apply { id = R.id.btnPrepCalibrate },
                     LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = Style.dp(ctx, 8) })
             }, IndoorUi.lp(ctx, 10))
@@ -125,8 +121,8 @@ class SessionPrepActivity : Activity() {
         if (!::checks.isInitialized) return
         val ctx = this
         profileText.text = TrainingProfiles.byId(plan.profileId)?.title ?: plan.profileId
-        val c = IndoorStore.courseFile(this, plan.courseFile)?.let { IndoorStore.loadCourse(it) }
-        courseText.text = if (c == null) "None chosen" else "${c.name}\n${IndoorCourse.describe(c)}"
+        val t = com.skigatehud.app.AppPrefs.treadmill
+        courseText.text = String.format(java.util.Locale.US, "Last settings: %.1f s between gates · %s · %d gates", t.secondsBetweenGates, t.offset.label.lowercase(), t.gateCount)
         checks.removeAllViews()
         plan.checklist.forEachIndexed { i, item ->
             checks.addView(CheckBox(ctx).apply {
@@ -169,32 +165,8 @@ class SessionPrepActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
-    private fun pickCourse() {
-        collect()
-        val files = IndoorStore.listCourses(this).mapNotNull { f -> IndoorStore.loadCourse(f)?.let { f to it } }
-        val labels = listOf("No course") + files.map { (_, c) -> "${c.name} · ${IndoorCourse.describe(c)}" } + "Design a new virtual course…"
-        AlertDialog.Builder(this).setTitle("Virtual course")
-            .setItems(labels.toTypedArray()) { _, i ->
-                when {
-                    i == 0 -> plan = plan.copy(courseFile = null)
-                    i <= files.size -> plan = plan.copy(courseFile = files[i - 1].first.name)
-                    else -> { save(); startActivity(Intent(this, IndoorCourseActivity::class.java).putExtra(IndoorCourseActivity.EXTRA_PICK_FOR_PLAN, true)) }
-                }
-                render()
-            }.setNegativeButton("Cancel", null).show()
-    }
-
-    private fun view3d() {
-        val f = plan.courseFile ?: run { pickCourse(); return }
-        startActivity(Intent(this, IndoorCourseActivity::class.java).putExtra(IndoorCourseActivity.EXTRA_FILE, f))
-    }
-
-    private fun arPreview() {
-        val f = plan.courseFile ?: run { Toast.makeText(this, "Choose a virtual course first.", Toast.LENGTH_SHORT).show(); return }
-        IndoorUi.confirmStationary(this, "AR course preview") {
-            save()
-            startActivity(Intent(this, ArPreviewActivity::class.java).putExtra(ArPreviewActivity.EXTRA_INDOOR_COURSE, f))
-        }
+    private fun seeThrough() = IndoorUi.confirmStationary(this, "see-through test") {
+        save(); startActivity(Intent(this, com.skigatehud.app.glasses.SeeThroughTestActivity::class.java))
     }
 
     private fun calibrate() = IndoorUi.confirmStationary(this, "glasses calibration") {

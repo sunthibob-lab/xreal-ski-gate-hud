@@ -1,6 +1,6 @@
 package com.skigatehud.core.indoor
 
-import com.skigatehud.core.geo.MiniJson
+import com.skigatehud.core.MiniJson
 import java.util.Calendar
 import java.util.TimeZone
 

@@ -139,7 +139,7 @@ class Segmented(ctx: Context, labels: List<String>, private val onSelect: (Int) 
     }
 }
 
-/** Small "pill" label: SIMULATED, LOW GPS, MEASURED, ESTIMATE… */
+/** Small "pill" label: VIRTUAL, STATIONARY ONLY, ESTIMATE… */
 fun Style.pill(ctx: Context, s: String, color: Int): TextView = text(ctx, s, 12f, color, CONDENSED).apply {
     letterSpacing = 0.06f
     val h = dp(ctx, 8); val v = dp(ctx, 4); setPadding(h, v, h, v)

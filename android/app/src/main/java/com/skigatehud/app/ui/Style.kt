@@ -13,7 +13,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.skigatehud.core.gps.GpsLevel
 
 /**
  * The v6 design system: a deep-navy "night on the mountain" palette, one type scale and a set of
@@ -52,22 +51,6 @@ object Style {
 
     /** Status of a value or a sensor. */
     enum class Level(val color: Int) { OK(GREEN), LIMITED(YELLOW), NONE(RED), NEUTRAL(DIM) }
-
-    fun level(gps: GpsLevel): Level = when (gps) {
-        GpsLevel.GOOD -> Level.OK
-        GpsLevel.FAIR -> Level.LIMITED
-        else -> Level.NONE
-    }
-
-    /** Plain words for the GPS state, for people who don't know what "fix" means. */
-    fun gpsWords(gps: GpsLevel): String = when (gps) {
-        GpsLevel.GOOD -> "GPS good"
-        GpsLevel.FAIR -> "GPS limited accuracy"
-        GpsLevel.INSUFFICIENT -> "GPS too inaccurate"
-        GpsLevel.STALE -> "GPS signal lost"
-        GpsLevel.NO_FIX -> "Searching for GPS…"
-        GpsLevel.NO_RECEIVER -> "No GPS receiver"
-    }
 
     fun dp(ctx: Context, v: Number): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
@@ -212,7 +195,7 @@ object Style {
 
 /**
  * A labelled value: caption, big value with unit, and a small note that says where the value
- * comes from ("measured", "≈ estimate", "no GPS"). The value colour shows its status.
+ * comes from ("measured", "≈ estimate", "you entered"). The value colour shows its status.
  */
 class Tile(ctx: Context, caption: String, valueSp: Float = 34f, id: Int = View.NO_ID) {
     val view: LinearLayout = Style.card(ctx, 12)

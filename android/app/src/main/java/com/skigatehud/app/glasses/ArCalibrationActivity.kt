@@ -20,7 +20,6 @@ import com.skigatehud.app.ui.Style
 import com.skigatehud.core.ArCalibration
 import com.skigatehud.core.CalibrationScene
 import com.skigatehud.core.SceneFrame
-import com.skigatehud.core.geo.ArPreview
 import com.skigatehud.core.glasses.SeeThroughSpec
 import java.util.Locale
 
@@ -46,7 +45,7 @@ class ArCalibrationActivity : SectionActivity() {
     private lateinit var output: GlassesOutput
     var fullScreen = false; private set
 
-    private val fovY get() = ArPreview.verticalFovDeg(SeeThroughSpec.AIR2_DIAGONAL_FOV_DEG, 1920, 1080).toFloat()
+    private val fovY get() = SeeThroughSpec.verticalFovDeg(SeeThroughSpec.AIR2_DIAGONAL_FOV_DEG, 1920, 1080).toFloat()
     val unsaved get() = working != AppPrefs.calibration
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +57,7 @@ class ArCalibrationActivity : SectionActivity() {
     }
 
     fun rebuild() {
-        frame = CalibrationScene.build(working, fovY, if (AppPrefs.sideBySide) ArPreviewActivity.IPD_M else 0f, testDistanceM,
+        frame = CalibrationScene.build(working, fovY, if (AppPrefs.sideBySide) com.skigatehud.app.SceneViews.IPD_M else 0f, testDistanceM,
             eyeHeightM = AppPrefs.eyeHeightM.toFloat())
         if (::glView.isInitialized) glView.requestRender()
         output.requestRender()
@@ -72,7 +71,7 @@ class ArCalibrationActivity : SectionActivity() {
     fun save() {
         AppPrefs.setCalibration(this, working)
         working = AppPrefs.calibration
-        toast(if (working.isDefault) "Calibration cleared (defaults)." else "Calibration saved. The AR Preview uses it now.")
+        toast(if (working.isDefault) "Calibration cleared (defaults)." else "Calibration saved. The treadmill view uses it now.")
         refresh()
     }
 
@@ -141,7 +140,7 @@ class ArCalibrationActivity : SectionActivity() {
                 addView(values, lp(4))
                 addView(btn("Save calibration", R.id.btnCalSave, Style.Kind.PRIMARY) { save() }, lp(8))
                 addView(row(btn("Undo changes", kind = Style.Kind.QUIET) { revert() }, btn("Reset", R.id.btnCalReset, Style.Kind.QUIET) { reset() }), lp(6))
-                addView(btn("Back to AR Preview", kind = Style.Kind.QUIET) { leave { go(Section.AR) } }, lp(6))
+                addView(btn("Back to treadmill", kind = Style.Kind.QUIET) { leave { go(Section.HOME) } }, lp(6))
                 addView(Style.text(ctx, getString(R.string.cal_limits), 12f, Style.YELLOW), lp(12))
             })
         }

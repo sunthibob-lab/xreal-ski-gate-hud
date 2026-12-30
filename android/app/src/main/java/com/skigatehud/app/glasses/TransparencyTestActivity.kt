@@ -23,7 +23,6 @@ import com.skigatehud.app.Ui
 import com.skigatehud.app.ui.Style
 import com.skigatehud.core.TransparencyTest
 import com.skigatehud.core.TransparencyTest.Method
-import com.skigatehud.core.geo.ArPreview
 import com.skigatehud.core.glasses.SeeThroughSpec
 import java.util.Locale
 
@@ -31,7 +30,7 @@ import java.util.Locale
  * Minimal optical see-through test: one red and one blue 3D pole and nothing else, rendered three
  * different ways ([Method]). For each, the app reads back what it actually rendered (pure black or
  * not) and the user answers what they see through the glasses. Only a method the user has confirmed
- * ("room visible: yes") can then be chosen for the AR Preview.
+ * ("room visible: yes") can then be chosen for the treadmill view.
  *
  * Where the test goes: a separate presentation display if Android offers one (controls stay on the
  * Beam Pro screen); otherwise this screen itself, full screen, with nothing but the poles until you
@@ -53,7 +52,7 @@ class TransparencyTestActivity : Activity() {
     private var presentationRoot: FrameLayout? = null
     private val handler = Handler(Looper.getMainLooper())
 
-    private val fovY get() = ArPreview.verticalFovDeg(SeeThroughSpec.AIR2_DIAGONAL_FOV_DEG, 1920, 1080).toFloat()
+    private val fovY get() = com.skigatehud.core.glasses.SeeThroughSpec.verticalFovDeg(SeeThroughSpec.AIR2_DIAGONAL_FOV_DEG, 1920, 1080).toFloat()
     private val frame by lazy { TransparencyTest.scene(fovY) }
 
     val glassesDisplay: Display? get() = presentation?.display
@@ -153,13 +152,13 @@ class TransparencyTestActivity : Activity() {
     /** The user's answer for [m]: [what] = "room" (real room visible around the poles) or "poles" (both poles visible). */
     fun answer(m: Method, what: String, value: String) { record(m, what, value); refresh() }
 
-    /** A method may be used by the AR Preview only after the user saw the room through the glasses with it. */
+    /** A method may be used by the treadmill view only after the user saw the room through the glasses with it. */
     fun confirmed(m: Method): Boolean {
         val r = AppPrefs.transparencyResults(this)
         return r["${m.name}.room"] == "yes" && r["${m.name}.poles"] == "yes"
     }
 
-    fun useInArPreview(m: Method) {
+    fun useInTreadmill(m: Method) {
         if (!confirmed(m)) return
         AppPrefs.setGlassesMethod(this, m); refresh()
     }
@@ -175,7 +174,7 @@ class TransparencyTestActivity : Activity() {
         }
         status = Style.text(this, "", 13f, Style.TEXT).apply { id = R.id.ttStatus }
         answerBox = Style.vbox(this)
-        useButton = chip("") { useInArPreview(method) }.apply { id = R.id.btnTtUse }
+        useButton = chip("") { useInTreadmill(method) }.apply { id = R.id.btnTtUse }
         val methods = Style.vbox(this).apply {
             Method.values().forEach { m ->
                 addView(chip("Test: " + m.label) { start(m) }.apply { id = when (m) { Method.GL_BLACK -> R.id.btnTtGlBlack; Method.CANVAS_BLACK -> R.id.btnTtCanvas; Method.GL_ALPHA -> R.id.btnTtGlAlpha } }, lp(6))
@@ -214,7 +213,7 @@ class TransparencyTestActivity : Activity() {
             append("\n\nYour answers (not measured):")
             for (m in Method.values()) append(String.format(Locale.US, "\n• %s: room visible %s, poles visible %s", m.label,
                 r["${m.name}.room"] ?: "–", r["${m.name}.poles"] ?: "–"))
-            append("\n\nAR Preview uses: ${AppPrefs.glassesMethod.label}")
+            append("\n\ntreadmill view uses: ${AppPrefs.glassesMethod.label}")
         }
         answerBox.removeAllViews()
         for ((what, q) in listOf("room" to "With ${method.label}: is the real room clearly visible around the poles, with no dark or grey rectangle?",
@@ -234,9 +233,9 @@ class TransparencyTestActivity : Activity() {
         }
         val ok = confirmed(method)
         useButton.text = when {
-            AppPrefs.glassesMethod == method -> "The AR Preview uses this method"
-            ok -> "Use ${method.label} in the AR Preview"
-            else -> "Use in AR Preview: answer Yes to both questions first"
+            AppPrefs.glassesMethod == method -> "The treadmill view uses this method"
+            ok -> "Use ${method.label} in the treadmill view"
+            else -> "Use in treadmill view: answer Yes to both questions first"
         }
         useButton.isEnabled = ok && AppPrefs.glassesMethod != method
         useButton.alpha = if (useButton.isEnabled) 1f else 0.5f

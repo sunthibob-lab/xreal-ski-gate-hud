@@ -14,7 +14,6 @@ import com.skigatehud.app.Ui
 import com.skigatehud.app.ui.Segmented
 import com.skigatehud.app.ui.Style
 import com.skigatehud.core.indoor.Goal
-import com.skigatehud.core.indoor.IndoorCourse
 import com.skigatehud.core.indoor.TrainingLog
 import com.skigatehud.core.indoor.TrainingProfiles
 import com.skigatehud.core.indoor.TrainingSession
@@ -35,7 +34,6 @@ class SessionLogActivity : Activity() {
     private var isNew = true
     private lateinit var dateText: TextView
     private lateinit var profileText: TextView
-    private lateinit var courseText: TextView
     private lateinit var focus: EditText
     private lateinit var duration: EditText
     private lateinit var reps: EditText
@@ -59,7 +57,6 @@ class SessionLogActivity : Activity() {
 
         dateText = Style.text(this, "", 18f, Style.TEXT, Style.CONDENSED)
         profileText = Style.text(this, "", 18f, Style.TEXT, Style.CONDENSED)
-        courseText = Style.text(this, "", 16f, Style.TEXT, Style.CONDENSED)
         fun pickCard(caption: String, value: TextView, id: Int, accent: Int, onClick: () -> Unit) = IndoorUi.accentCard(ctx, accent, 14).apply {
             this.id = id; isClickable = true; setOnClickListener { onClick() }; contentDescription = caption
             addView(Style.caption(ctx, caption)); addView(value, IndoorUi.lp(ctx, 4))
@@ -67,8 +64,7 @@ class SessionLogActivity : Activity() {
         }
         col.addView(IndoorUi.row(this,
             pickCard("Date", dateText, R.id.btnLogDate, Style.STROKE) { pickDate() },
-            pickCard("Focus profile", profileText, R.id.btnLogProfile, IndoorUi.RED) { pickProfile() },
-            pickCard("Virtual course (optional)", courseText, R.id.btnLogCourse, IndoorUi.BLUE) { pickCourse() }), IndoorUi.lp(this, 16))
+            pickCard("Focus profile", profileText, R.id.btnLogProfile, IndoorUi.RED) { pickProfile() }), IndoorUi.lp(this, 16))
 
         focus = IndoorUi.field(this, "e.g. keeping hands forward", session.focus, 1, R.id.logFocus)
         duration = IndoorUi.numberField(this, "minutes", session.durationMin, R.id.logDuration)
@@ -126,7 +122,7 @@ class SessionLogActivity : Activity() {
 
     override fun onResume() { super.onResume(); Ui.hideSystemBars(this) }
 
-    /** A new session prefilled from the active plan (focus, course, goals), if there is one. */
+    /** A new session prefilled from the active plan (focus, goals), if there is one. */
     private fun fromPlan(log: TrainingLog): TrainingSession {
         val now = System.currentTimeMillis()
         val p = log.activePlan
@@ -139,8 +135,6 @@ class SessionLogActivity : Activity() {
     private fun render() {
         dateText.text = IndoorUi.dateTime(session.dateMs)
         profileText.text = TrainingProfiles.byId(session.profileId)?.title ?: session.profileId
-        val c = IndoorStore.courseFile(this, session.courseFile)?.let { IndoorStore.loadCourse(it) }
-        courseText.text = c?.let { "${it.name}\n${IndoorCourse.describe(it)}" } ?: if (session.courseFile != null) "${session.courseFile} (deleted)" else "None"
         renderGoals()
     }
 
@@ -211,12 +205,6 @@ class SessionLogActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun pickCourse() {
-        val files = IndoorStore.listCourses(this).mapNotNull { f -> IndoorStore.loadCourse(f)?.let { f to it } }
-        AlertDialog.Builder(this).setTitle("Virtual course used for planning")
-            .setItems((listOf("None") + files.map { (_, c) -> c.name }).toTypedArray()) { _, i ->
-                session = session.copy(courseFile = if (i == 0) null else files[i - 1].first.name); render()
-            }.setNegativeButton("Cancel", null).show()
-    }
+
 
 }

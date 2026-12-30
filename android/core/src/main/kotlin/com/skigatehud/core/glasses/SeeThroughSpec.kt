@@ -4,8 +4,7 @@ import kotlin.math.atan
 import kotlin.math.hypot
 
 /**
- * Numbers for the see-through display test (same values as the Unity test scene,
- * unity/.../Core/SeeThroughTest.cs).
+ * Numbers for the see-through display test.
  *
  * The XREAL Air 2 is an optical see-through display: black pixels emit no light, so the real
  * world shows through them. The test draws two real-size slalom poles on pure black.
@@ -20,6 +19,12 @@ object SeeThroughSpec {
 
     /** XREAL's published Air 2 figures: 46° diagonal field of view, 1920 × 1080 per eye. */
     const val AIR2_DIAGONAL_FOV_DEG = 46.0
+
+    /** Vertical field of view of a display with [diagonalDeg] diagonal FOV and the given pixel aspect. */
+    fun verticalFovDeg(diagonalDeg: Double, w: Int, h: Int): Double {
+        val t = kotlin.math.tan(Math.toRadians(diagonalDeg / 2)) * h / hypot(w.toDouble(), h.toDouble())
+        return Math.toDegrees(2 * atan(t))
+    }
 
     fun angularSizeDeg(sizeM: Double, distanceM: Double) = Math.toDegrees(2 * atan(sizeM / (2 * distanceM)))
 

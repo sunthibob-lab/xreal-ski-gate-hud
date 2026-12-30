@@ -23,8 +23,7 @@ import kotlin.math.roundToInt
  *
  * Honest limits, also shown in the app: this is the plain-Android path (no XREAL SDK). It is a
  * shaded picture of a round pole, sized for its distance, but the SAME picture goes to both eyes
- * and it is fixed to your view (no head tracking). True stereo with 3DoF head tracking needs the
- * Unity + XREAL SDK test scene (docs/SEE_THROUGH_TEST.md).
+ * and it is fixed to your view (no head tracking). See docs/SEE_THROUGH_TEST.md.
  */
 class PoleTestView(context: Context) : View(context) {
     var distanceIndex = SeeThroughSpec.DEFAULT_DISTANCE

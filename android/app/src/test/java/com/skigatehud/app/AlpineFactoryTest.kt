@@ -9,24 +9,16 @@ import android.graphics.Canvas
 import android.view.View
 import android.widget.EditText
 import android.widget.ScrollView
-import android.widget.SeekBar
-import com.skigatehud.app.glasses.ArPreviewActivity
-import com.skigatehud.app.gps.LocationHub
-import com.skigatehud.app.gps.Storage
 import com.skigatehud.app.indoor.AlpineFactoryActivity
-import com.skigatehud.app.indoor.IndoorCourseActivity
 import com.skigatehud.app.indoor.IndoorStore
 import com.skigatehud.app.indoor.SessionHistoryActivity
 import com.skigatehud.app.indoor.SessionLogActivity
 import com.skigatehud.app.indoor.SessionPrepActivity
 import com.skigatehud.app.indoor.TrainingProfilesActivity
-import com.skigatehud.core.geo.HillModel
 import com.skigatehud.core.indoor.Goal
-import com.skigatehud.core.indoor.IndoorCourse
 import com.skigatehud.core.indoor.TrainingLog
 import com.skigatehud.core.indoor.TrainingPlan
 import com.skigatehud.core.indoor.TrainingSession
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,8 +43,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Alpine Factory training mode: every screen opens, the flows store what was typed (and only
- * that), AR and calibration sit behind the stationary confirmation, virtual courses stay out of
- * the hill courses. Screenshots go to build/screenshots/af_*.png; the sessions in them are
+ * that), the glasses tools sit behind the stationary confirmation. Screenshots go to build/screenshots/af_*.png; the sessions in them are
  * example entries made by this test, not real training data.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -63,18 +54,10 @@ class AlpineFactoryTest {
     private val out = File("build/screenshots").apply { mkdirs() }
 
     @Before fun setUp() {
-        com.skigatehud.app.terrain.TerrainRepository.fetcher = { throw java.io.IOException("offline (test)") }
-        com.skigatehud.app.terrain.TerrainRepository.clearMemoryForTest()
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        LocationHub.resetForTest()
-        HomeActivity.safetyShown = true
         IndoorStore.logFile(app).delete()
-        IndoorStore.coursesDir(app).deleteRecursively()
-        Storage.coursesDir(app).deleteRecursively(); Storage.selectCourse(app, null)
     }
-
-    @After fun tearDown() = LocationHub.resetForTest()
 
     private fun settle(a: Activity, ms: Int = 400) {
         repeat(ms / 16) { ShadowLooper.idleMainLooper(16, TimeUnit.MILLISECONDS) }
@@ -116,7 +99,8 @@ class AlpineFactoryTest {
     private fun exampleLog(): TrainingLog {
         val day = 86_400_000L
         val now = System.currentTimeMillis()
-        val course = IndoorStore.saveCourse(app, IndoorCourse.build(IndoorCourse.Spec(name = "Short slalom drill", gateCount = 8, spacingM = 7.0, courseWidthM = 3.0, pitchDeg = 16.0)))
+        // Logs from v7 can still name a virtual course file; it is kept but no longer shown.
+        val course = File("Short slalom drill.gpx")
         val ex = listOf(
             TrainingSession("s1", now - 20 * day, "fundamentals", "Balance over the middle of the skis", null, null, 30, 8, "Calmer stance", "Leaning back at the bottom", "Hands forward, look ahead", "Example entry", 3,
                 listOf(Goal("Stay centred", true), Goal("Quiet upper body", false))),
@@ -133,11 +117,9 @@ class AlpineFactoryTest {
         return log
     }
 
-    @Test fun homeOpensTheTrainingMode() {
-        val home = start(HomeActivity::class.java)
-        val card = home.findViewById<View>(R.id.btnAlpineFactory)
-        assertTrue(texts(card).contains("ALPINE FACTORY TRAINING"))
-        card.performClick()
+    @Test fun theBarOpensTheTrainingLog() {
+        val home = start(TreadmillActivity::class.java)
+        home.findViewById<View>(R.id.navIndoor).performClick()
         assertEquals(AlpineFactoryActivity::class.java.name, shadowOf(home).nextStartedActivity.component!!.className)
     }
 
@@ -151,7 +133,7 @@ class AlpineFactoryTest {
         val expect = mapOf(
             R.id.btnIndoorStart to SessionPrepActivity::class.java, R.id.btnIndoorFocus to TrainingProfilesActivity::class.java,
             R.id.btnIndoorSessions to SessionHistoryActivity::class.java, R.id.btnIndoorReview to SessionHistoryActivity::class.java,
-            R.id.btnIndoorCourse to IndoorCourseActivity::class.java, R.id.btnIndoorProgress to SessionHistoryActivity::class.java,
+            R.id.btnIndoorCourse to TreadmillActivity::class.java, R.id.btnIndoorProgress to SessionHistoryActivity::class.java,
             R.id.btnIndoorLogPlan to SessionLogActivity::class.java)
         for ((id, cls) in expect) {
             a.findViewById<View>(id).performClick()
@@ -176,23 +158,16 @@ class AlpineFactoryTest {
         assertTrue(IndoorStore.load(app).objectivesFor("parallel").isNotEmpty())
     }
 
-    @Test fun prepSavesActivePlanAndGatesTheArPreview() {
-        val f = IndoorStore.saveCourse(app, IndoorCourse.build(IndoorCourse.Spec(name = "Drill A")))
+    @Test fun prepSavesActivePlanAndGatesTheGlassesTools() {
         val a = start(SessionPrepActivity::class.java, Intent(app, SessionPrepActivity::class.java).putExtra(TrainingProfilesActivity.EXTRA_PROFILE, "long_radius"))
         // Goals start from the profile's objectives.
         assertTrue(a.findViewById<EditText>(R.id.prepGoals).text.isNotBlank())
         a.findViewById<EditText>(R.id.prepGoals).setText("Patient turns\nStay tall")
         a.findViewById<EditText>(R.id.prepDiscussion).setText("Instructor: long turns first")
         (find(a.window.decorView) { it.tag == "check_0" } as android.widget.CheckBox).performClick()
-        // AR without a course: nothing opens.
-        a.findViewById<View>(R.id.btnPrepAr).performClick()
-        assertNull(shadowOf(a).nextStartedActivity)
-        // Pick the course through the dialog.
-        a.findViewById<View>(R.id.btnPrepCourse).performClick(); settle(a)
-        shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(1); settle(a)
-        assertTrue(texts(a.window.decorView).contains("Drill A"))
+        assertTrue(texts(a.window.decorView).contains("s between gates"))
         shot(a, "prep"); page(a, "prep_full")
-        // AR asks first; cancelling opens nothing.
+        // The see-through test asks first; cancelling opens nothing.
         a.findViewById<View>(R.id.btnPrepAr).performClick(); settle(a)
         var dlg = ShadowAlertDialog.getLatestAlertDialog() as AlertDialog
         assertTrue(shadowOf(dlg).message.toString().contains("standing still"))
@@ -202,13 +177,14 @@ class AlpineFactoryTest {
         dlg = ShadowAlertDialog.getLatestAlertDialog() as AlertDialog
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle(a)
         val i = shadowOf(a).nextStartedActivity
-        assertEquals(ArPreviewActivity::class.java.name, i.component!!.className)
-        assertEquals(f.name, i.getStringExtra(ArPreviewActivity.EXTRA_INDOOR_COURSE))
+        assertEquals(com.skigatehud.app.glasses.SeeThroughTestActivity::class.java.name, i.component!!.className)
+        a.findViewById<View>(R.id.btnPrepCourse).performClick(); settle(a)
+        assertEquals(TreadmillActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
         a.findViewById<View>(R.id.btnPrepSave).performClick(); settle(a)
         val plan = IndoorStore.load(app).activePlan!!
         assertEquals("long_radius", plan.profileId)
         assertEquals(listOf("Patient turns", "Stay tall"), plan.goals)
-        assertEquals(f.name, plan.courseFile)
+        assertNull(plan.courseFile)
         assertEquals("Instructor: long turns first", plan.instructorDiscussion)
         assertTrue(plan.checklist[0].checked)
     }
@@ -255,76 +231,5 @@ class AlpineFactoryTest {
             }
             if (tab == SessionHistoryActivity.TAB_REVIEW) assertTrue(texts(a.window.decorView).contains("3 of 5"))
         }
-    }
-
-    @Test fun courseDesignerSavesVirtualCoursesSeparately() {
-        val a = start(IndoorCourseActivity::class.java)
-        assertTrue(texts(a.window.decorView).contains("Visualisation only"))
-        // Slider: 14 gates.
-        a.findViewById<View>(R.id.indoorSliderGates).let { v ->
-            val seek = find(v) { it is SeekBar } as SeekBar
-            shadowOf(seek).onSeekBarChangeListener.onProgressChanged(seek, 12, true)
-        }
-        assertEquals(14, a.course.gates.size)
-        a.findViewById<View>(R.id.btnIndoorViewStart).performClick(); settle(a)
-        a.findViewById<EditText>(R.id.indoorCourseName).setText("GS feel")
-        a.findViewById<View>(R.id.btnIndoorSave).performClick(); settle(a)
-        val f = a.file!!
-        assertTrue(f.isFile && f.parentFile == IndoorStore.coursesDir(app))
-        assertTrue(Storage.listCourses(app).isEmpty())
-        assertTrue(IndoorCourse.isVirtual(IndoorStore.loadCourse(f)))
-        // The software 3D view draws gates in both colours.
-        settle(a, 200)
-        val scene = a.scene
-        val bmp = Bitmap.createBitmap(scene.width, scene.height, Bitmap.Config.ARGB_8888)
-        scene.draw(Canvas(bmp))
-        var red = 0; var blue = 0
-        for (y in 0 until bmp.height step 2) for (x in 0 until bmp.width step 2) {
-            val p = bmp.getPixel(x, y); val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
-            if (r > 150 && g < 110 && b < 120) red++
-            if (b > 150 && r < 110) blue++
-        }
-        assertTrue("red gates drawn ($red)", red > 20)
-        assertTrue("blue gates drawn ($blue)", blue > 20)
-        shot(a, "course_designer")
-        // Opening the 3D editor and the AR preview pass the indoor file.
-        a.findViewById<View>(R.id.btnIndoorEditor).performClick()
-        val ed = shadowOf(a).nextStartedActivity
-        assertEquals(CourseSetupActivity::class.java.name, ed.component!!.className)
-        assertEquals(f.name, ed.getStringExtra(CourseSetupActivity.EXTRA_INDOOR_FILE))
-        a.findViewById<View>(R.id.btnIndoorAr).performClick(); settle(a)
-        assertNull("AR waits for the stationary confirmation", shadowOf(a).nextStartedActivity)
-        (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle(a)
-        assertEquals(f.name, shadowOf(a).nextStartedActivity.getStringExtra(ArPreviewActivity.EXTRA_INDOOR_COURSE))
-    }
-
-    @Test fun gateEditorIndoorModeSkipsTerrainAndHillCourses() {
-        val f = IndoorStore.saveCourse(app, IndoorCourse.build(IndoorCourse.Spec(name = "Editor drill", gateCount = 6, pitchDeg = 18.0)))
-        val a = start(CourseSetupActivity::class.java, Intent(app, CourseSetupActivity::class.java).putExtra(CourseSetupActivity.EXTRA_INDOOR_FILE, f.name))
-        assertTrue(a.indoor)
-        assertEquals(6, a.course.gates.size)
-        assertEquals(18.0, (a.hill as HillModel).slopeDeg, 0.5)
-        assertFalse(a.terrain.loaded)
-        a.deleteSelected(); a.select(0); a.deleteSelected()
-        assertEquals(5, a.course.gates.size)
-        a.save()
-        assertEquals(5, IndoorStore.loadCourse(f)!!.gates.size)
-        assertTrue("never written to the hill courses", Storage.listCourses(app).isEmpty())
-        assertNull("never selected for Live Run", Storage.selectedCourse(app))
-        shot(a, "gate_editor_indoor")
-    }
-
-    @Test fun arPreviewShowsIndoorCourseOnItsVirtualSlope() {
-        val f = IndoorStore.saveCourse(app, IndoorCourse.build(IndoorCourse.Spec(name = "AR drill", gateCount = 8, pitchDeg = 12.0)))
-        val a = Robolectric.buildActivity(ArPreviewActivity::class.java,
-            Intent(app, ArPreviewActivity::class.java).putExtra(ArPreviewActivity.EXTRA_INDOOR_COURSE, f.name)).setup().get()
-        settle(a)
-        assertTrue(a.isIndoor)
-        assertEquals("AR drill", a.course!!.name)
-        assertNotNull(a.viewpoints.firstOrNull())
-        assertTrue(texts(a.window.decorView).contains("VIRTUAL INDOOR"))
-        assertNull("not selected as the hill course", Storage.selectedCourseFile(app))
-        a.setFullScreen(false); settle(a, 200)
-        shot(a, "ar_indoor")
     }
 }

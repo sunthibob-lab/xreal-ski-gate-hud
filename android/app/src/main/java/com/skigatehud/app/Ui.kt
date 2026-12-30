@@ -1,6 +1,5 @@
 package com.skigatehud.app
 
-import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
@@ -13,7 +12,6 @@ import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.skigatehud.core.gps.GpsLevel
 import java.util.Locale
 
 /** Small helpers so programmatic screens share the dashboard's look. */
@@ -43,12 +41,6 @@ object Ui {
         views.forEach { addView(it) }
     }
 
-    fun levelColor(level: GpsLevel) = when (level) {
-        GpsLevel.GOOD -> R.color.good
-        GpsLevel.FAIR -> R.color.fair
-        else -> R.color.bad
-    }
-
     fun distance(m: Double) = if (m < 1000) String.format(Locale.US, "%.0f m", m) else String.format(Locale.US, "%.2f km", m / 1000)
 
     fun hideSystemBars(a: Activity) {
@@ -68,13 +60,4 @@ object Ui {
     fun displayRotation(a: Activity): Int =
         (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) runCatching { a.display?.rotation }.getOrNull() else null)
             ?: @Suppress("DEPRECATION") a.windowManager.defaultDisplay.rotation
-
-    const val REQ_LOCATION = 41
-
-    /** Location (fine + coarse) and, on Android 13+, notifications for the recording service. */
-    fun requestLocation(a: Activity) {
-        val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-        a.requestPermissions(perms.toTypedArray(), REQ_LOCATION)
-    }
 }

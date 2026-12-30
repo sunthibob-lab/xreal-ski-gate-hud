@@ -1,11 +1,11 @@
 package com.skigatehud.app
 
-import com.skigatehud.core.RunSnapshot
+import com.skigatehud.core.TreadmillSnapshot
 import java.util.concurrent.atomic.AtomicReference
 
-/** Hands the latest immutable simulation snapshot from the UI thread to GL threads. */
-class SnapshotHolder(initial: RunSnapshot) {
+/** Hands the latest immutable treadmill snapshot from the UI thread to the GL threads. */
+class SnapshotHolder(initial: TreadmillSnapshot) {
     private val ref = AtomicReference(initial)
-    fun get(): RunSnapshot = ref.get()
-    fun set(value: RunSnapshot) = ref.set(value)
+    fun get(): TreadmillSnapshot = ref.get()
+    fun set(value: TreadmillSnapshot) = ref.set(value)
 }

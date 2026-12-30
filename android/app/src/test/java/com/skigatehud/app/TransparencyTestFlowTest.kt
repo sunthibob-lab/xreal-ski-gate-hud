@@ -4,20 +4,9 @@ import android.app.Application
 import android.content.Intent
 import android.view.View
 import android.widget.TextView
-import com.skigatehud.app.glasses.ArPreviewActivity
 import com.skigatehud.app.glasses.CanvasSceneView
 import com.skigatehud.app.glasses.TransparencyTestActivity
-import com.skigatehud.app.gps.LocationHub
-import com.skigatehud.app.gps.Storage
-import com.skigatehud.app.map.HillMapActivity
-import com.skigatehud.app.map.SkiMapRepository
-import com.skigatehud.app.terrain.TerrainRepository
-import com.skigatehud.core.GateColor
 import com.skigatehud.core.TransparencyTest.Method
-import com.skigatehud.core.geo.BuckHill
-import com.skigatehud.core.geo.GeoCourse
-import com.skigatehud.core.geo.GeoGate
-import com.skigatehud.core.geo.GeoPoint
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +26,7 @@ import java.time.Duration
 /**
  * The minimal transparency test's flow (no glasses: Robolectric has no presentation display and
  * no GL). It checks the frame the Canvas method produces is pure black around the two poles, that
- * answers are stored as the user's, and that the AR Preview switches method only after a "yes".
+ * answers are stored as the user's, and that the treadmill view switches method only after a "yes".
  * Whether the room is visible can only be decided by looking through the real glasses.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -48,20 +37,15 @@ class TransparencyTestFlowTest {
 
     @Before fun setUp() {
         ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        LocationHub.resetForTest()
-        AppPrefs.setLidar(app, BuckHill.Lidar.USGS_2022); AppPrefs.setSideBySide(app, false)
+        AppPrefs.setSideBySide(app, false)
         AppPrefs.setTransparencyResults(app, emptyMap()); AppPrefs.setGlassesMethod(app, Method.GL_BLACK)
-        TerrainRepository.clearMemoryForTest(); TerrainRepository.fetcher = { throw java.io.IOException("offline (test)") }
-        SkiMapRepository.fetcher = { throw java.net.UnknownHostException("overpass-api.de") }
-        SkiMapRepository.resetForTest(); SkiMapRepository.cacheFile(app).delete()
-        Storage.coursesDir(app).deleteRecursively(); Storage.selectCourse(app, null)
     }
 
-    @After fun tearDown() { AppPrefs.setGlassesMethod(app, Method.GL_BLACK); AppPrefs.setTransparencyResults(app, emptyMap()); LocationHub.resetForTest() }
+    @After fun tearDown() { AppPrefs.setGlassesMethod(app, Method.GL_BLACK); AppPrefs.setTransparencyResults(app, emptyMap()) }
 
     private fun idle() = shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(800))
 
-    @Test fun canvasMethodRendersTwoPolesOnPureBlackAndNeedsYourYesBeforeTheArPreviewUsesIt() {
+    @Test fun canvasMethodRendersTwoPolesOnPureBlackAndNeedsYourYesBeforeTheTreadmillUsesIt() {
         val t = Robolectric.buildActivity(TransparencyTestActivity::class.java).setup().get()
         assertEquals(null, t.glassesDisplay) // no separate display here: mirror mode
         t.findViewById<View>(R.id.btnTtCanvas).performClick()
@@ -77,7 +61,7 @@ class TransparencyTestFlowTest {
         t.showControls()
         assertFalse(t.showingTest)
         assertFalse(t.confirmed(Method.CANVAS_BLACK))
-        t.useInArPreview(Method.CANVAS_BLACK)
+        t.useInTreadmill(Method.CANVAS_BLACK)
         assertEquals(Method.GL_BLACK, AppPrefs.glassesMethod) // not without your answers
         t.answer(Method.CANVAS_BLACK, "room", "yes")
         assertFalse(t.confirmed(Method.CANVAS_BLACK))
@@ -87,18 +71,12 @@ class TransparencyTestFlowTest {
         assertEquals(Method.CANVAS_BLACK, AppPrefs.glassesMethod)
         assertTrue(t.findViewById<TextView>(R.id.ttStatus).text.contains("room visible yes"))
 
-        // The AR Preview now draws with the Canvas method, full screen (mirror mode: no grey panel).
-        val gates = (0 until 6).map { i -> GeoGate(GeoPoint(44.72316 + i * 0.0002, -93.28736 + i * 0.0004), if (i % 2 == 0) GateColor.RED else GateColor.BLUE) }
-        val f = Storage.saveCourse(app, GeoCourse("Transparency", gates, start = GeoPoint(44.72300, -93.28760)))
-        val ar = Robolectric.buildActivity(ArPreviewActivity::class.java,
-            Intent(app, ArPreviewActivity::class.java).putExtra(HillMapActivity.EXTRA_COURSE_FILE, f.name)).setup().get()
-        assertEquals(Method.CANVAS_BLACK, ar.method)
-        assertTrue(ar.fullScreen)
-        val stage = ar.findViewById<TextView>(R.id.arModeText).parent as android.view.ViewGroup
-        assertTrue((0 until stage.childCount).any { stage.getChildAt(it) is CanvasSceneView })
+        // The treadmill view now draws with the Canvas method.
+        val tm = Robolectric.buildActivity(TreadmillActivity::class.java).setup().get()
+        assertTrue(tm.findViewById<View>(R.id.tmGlView) is CanvasSceneView)
     }
 
-    @Test fun aNoAnswerKeepsTheDefaultAndTheArPreviewStartsFullScreenInMirrorMode() {
+    @Test fun aNoAnswerKeepsTheDefault() {
         val t = Robolectric.buildActivity(TransparencyTestActivity::class.java).setup().get()
         t.findViewById<View>(R.id.btnTtGlAlpha).performClick()
         assertEquals(Method.GL_ALPHA, t.method)

@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeeThroughSpecTest {
-    @Test fun sizesMatchTheUnityScene() {
+    @Test fun sizesMatchThePublishedSpec() {
         assertEquals(0.309, SeeThroughSpec.angularSizeDeg(0.027, 5.0), 0.001)
         assertEquals(20.4, SeeThroughSpec.angularSizeDeg(1.8, 5.0), 0.1)
         assertEquals(47.9, SeeThroughSpec.pixelsPerDegree(1920, 1080), 0.1)

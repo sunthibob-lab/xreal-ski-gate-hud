@@ -25,7 +25,7 @@ class CourseGLView @JvmOverloads constructor(context: Context, attrs: AttributeS
     /**
      * Gives this view an RGBA surface composited with alpha, on top of the window, cleared to
      * transparent black. Must be called before attach. Used only by the transparency test and,
-     * once the user has confirmed it on the glasses, by the AR Preview.
+     * once the user has confirmed it on the glasses, by the treadmill view.
      */
     fun makeTranslucent() {
         check(renderer == null) { "makeTranslucent before attach" }

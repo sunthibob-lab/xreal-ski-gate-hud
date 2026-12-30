@@ -1,33 +1,35 @@
-# Alpine Factory Training mode (v6.3)
+# Training log and focus profiles (Alpine Factory, since v6.3; trimmed in v8.0)
 
-A training log, focus profiles and a virtual-course visualiser for indoor sessions on the
-revolving ski slopes at **The Alpine Factory** (Arden Hills, Minnesota). Open it from Home:
-**ALPINE FACTORY TRAINING**.
+A training log and focus profiles for indoor sessions on the revolving ski slopes at **The
+Alpine Factory** (Arden Hills, Minnesota). Open it from the bottom bar: **Training log**.
 
-> **The facility prohibits electronic devices while skiing.** The facility's Terms and Conditions
+v8.0 removed the virtual-course designer and its AR preview along with the GPS and hill
+features (they live on in the branch `archive/v7-gps-hill`). Sessions logged in v7 that name a
+virtual course keep that field in the file; the app no longer shows it.
+
+> **The facility prohibits electronic devices while skiing.** That includes the treadmill gates
+> view: do not use it on The Alpine Factory's slopes unless the facility gives you explicit
+> permission. The facility's Terms and Conditions
 > (footer of [thealpinefactory.com](https://thealpinefactory.com/), read 20 Dec 2026) say: *"The use of cellular phones,
 > headphones or other electronic devices is prohibited while skiing or snowboarding on the
-> slopes."* This mode is built only for **before or after** a session, in an area where staff
-> allow devices. Nothing in it is meant to be used on the slope. Every screen shows this rule.
+> slopes."* The training log is built only for **before or after** a session, in an area where staff
+> allow devices. Every screen shows this rule.
 
 ## What it does
 
 | Area | What you get | Where the data comes from |
 |---|---|---|
-| Dashboard | Six actions, the planned session, recent sessions, totals, facility notes, equipment status | Your entries |
+| Dashboard | Six actions (one opens the treadmill gates), the planned session, recent sessions, totals, facility notes, equipment status | Your entries |
 | Training focus | 7 profiles: Beginner fundamentals, Parallel turns, Short-radius turns, Long-radius turns, Carving practice, Slalom technique, General ski conditioning. Each has a description, objectives you can edit, a suggested session outline and dated instructor-feedback notes | Suggestions written for the app; **not coaching instructions**. Your instructor decides what is practised |
-| Start a training log (prep) | Focus, virtual course, personal goals, notes, equipment and arrival checklist, instructor discussion. Saved as the planned session | Your entries |
-| Log a session (after) | Date, focus, course, duration, repetitions, how it felt (1–5), what went well, what to improve, instructor feedback, notes, goal ratings | Your entries. Every number is optional, labelled *"Entered by you · not measured by the app"* |
+| Start a training log (prep) | Focus, last treadmill settings, personal goals, notes, equipment and arrival checklist, instructor discussion. Saved as the planned session | Your entries |
+| Log a session (after) | Date, focus, duration, repetitions, how it felt (1–5), what went well, what to improve, instructor feedback, notes, goal ratings | Your entries. Every number is optional, labelled *"Entered by you · not measured by the app"* |
 | Previous sessions / Review / Progress | Session cards; goals met, feedback and "needs improvement" notes, goals to carry forward; charts of minutes, repetitions, rating and sessions per week | Only what you entered. Blank values are left out and counted ("1 session left blank, not shown") and are never filled in |
-| Prepare a training course | Virtual course: gate count, spacing, course width, made-up slope pitch, gate width, red or blue first; 3D preview (orbit/pinch, 3 view presets); save, rename, delete; before/after review of plans and sessions that used it; editing gates in the existing 3D gate editor; AR preview | A **visualisation**. Labelled *"Visualisation · not the facility setup"* |
-| AR / glasses | The existing AR Preview shows a virtual course on its made-up slope, and glasses calibration is available | Both sit behind a confirmation: off the slope and platforms, standing still, where staff allow devices. The AR preview also hides the gates when GPS shows movement, as before |
+| Glasses tools | See-through test and glasses calibration | Both sit behind a confirmation: off the slope and platforms, standing still, where staff allow devices |
 
 ### What it does not do
 
 - It **measures nothing** on the indoor slope: no speed, edge angle, turn radius, pitch, distance,
-  or any other value. No sensor or GPS data is recorded in this mode.
-- It does **not** claim that a virtual course can be set up on the real slope. Real revolving
-  slopes are much shorter than most layouts you can draw. Staff decide the setup, speed and pitch.
+  or any other value. No sensor data is recorded. Staff decide the setup, speed and pitch.
 - It does **not** connect to, read from, control or change any facility equipment (see below).
 - It shows **no live overlay while skiing**.
 
@@ -43,19 +45,10 @@ would be considered only if **all** of these are true: the facility permits it, 
 manufacturer supports it, the interface is publicly documented, and the facility explicitly
 authorises access. "Not found" does not prove that no interface exists.
 
-## How it reuses existing parts
+## Storage
 
-- **3D**: `GeoSceneBuilder` + `CanvasSceneView` (software renderer) draw the virtual course. Its
-  ground is a plane: `IndoorCourse.ground` = `HillModel.slope`.
-- **Gate editor**: `CourseSetupActivity` has an indoor mode (`EXTRA_INDOOR_FILE`). It loads no
-  terrain, shows no GPS pin, saves to the indoor folder and never selects the course for Live Run.
-- **AR Preview**: `ArPreviewActivity` has `EXTRA_INDOOR_COURSE`. It uses the made-up slope, offers no
-  GPS viewpoint and is labelled "VIRTUAL INDOOR (not the facility setup)".
-- **Charts**: `ProgressChartView` from Run History.
-- **Storage**: virtual courses are GPX files tagged
-  `hill = "Indoor visualization (virtual, not a facility setup)"`, stored in
-  `files/indoor_courses`, separate from hill courses. The log is `files/indoor/training_log.json`.
-  A damaged log file is renamed aside, never silently discarded.
+The log is `files/indoor/training_log.json` on the device. A damaged log file is renamed aside,
+never silently discarded. Nothing leaves the device.
 
 ## Facility facts used, with sources
 
@@ -92,30 +85,26 @@ Terms are in the page footer.
 ## Tested vs untested
 
 **Tested (JVM / Robolectric, no device):**
-- `IndoorTrainingTest` (core, 8 tests): profiles, edited objectives, JSON round trip, the planned
-  session closing when it is logged, progress counting only entered values, virtual course spec
-  and GPX round trip, limits and slope, no integration.
-- `AlpineFactoryTest` (app, 9 tests):
-  - Home entry; the dashboard rule text and all six actions;
+- `IndoorTrainingTest` (core): profiles, edited objectives, JSON round trip, the planned session
+  closing when it is logged, progress counting only entered values, no integration.
+- `AlpineFactoryTest` (app, 6 tests):
+  - the bar opens the training log; the dashboard rule text and all six actions (one opens the
+    treadmill gates);
   - edits to profile goals and feedback;
-  - prep that saves the plan, with AR blocked until the stationary confirmation;
+  - prep that saves the plan, with the see-through test blocked until the stationary confirmation;
   - the session log storing blanks as blanks, rejecting invalid numbers and closing the plan;
-  - history charts using only entered values;
-  - the course designer saving apart from hill courses, with red and blue gates drawn in its 3D view;
-  - the gate editor's indoor mode (no terrain, no Live Run selection);
-  - AR Preview's indoor mode.
+  - history charts using only entered values.
 - Screenshots: `android/app/build/screenshots/af_*.png` (example entries made by the test).
 
 **Untested:**
-- Everything on a real phone, the Beam Pro and the XREAL glasses. That covers the touch
-  gestures, the keyboard layout, the AR preview of virtual courses and calibration.
+- Everything on a real phone, the Beam Pro and the XREAL glasses, including touch, the keyboard
+  layout and calibration.
 - Robolectric software rendering says nothing about how the glasses display it.
 - The facility rules have not been confirmed with the facility itself.
 
 ## Screenshots (Robolectric software rendering, example entries)
 
 ![Dashboard](img/alpine_factory/af_dashboard_full.png)
-![Virtual course designer](img/alpine_factory/af_course_designer.png)
 ![Progress](img/alpine_factory/af_history_progress_full.png)
 ![Session prep](img/alpine_factory/af_prep_full.png)
 ![Session log](img/alpine_factory/af_log_full.png)
